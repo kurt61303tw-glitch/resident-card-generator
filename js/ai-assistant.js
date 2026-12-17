@@ -32,25 +32,22 @@
       } catch (e) { return ''; }
     };
 
-    window.showAiModelUsedNotice = function showAiModelUsedNotice(modelId) {
+        window.showAiModelUsedNotice = function showAiModelUsedNotice(modelId) {
       if (!modelId) return;
       try {
         const pretty = String(modelId).split('-').map(w => /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
-        const host = document.querySelector('dialog[open]') || document.body;
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         let old = document.getElementById('aiModelUsedToast');
         if (old) old.remove();
         const toast = document.createElement('div');
         toast.id = 'aiModelUsedToast';
         toast.setAttribute('role', 'status');
         toast.setAttribute('aria-live', 'polite');
-        toast.style.cssText = 'position:fixed;top:20px;right:20px;z-index:2147483647;max-width:min(460px,calc(100vw - 32px));padding:13px 18px;border-radius:14px;background:linear-gradient(135deg,#fffaf0 0%,#eef6f0 100%);border:2px solid #24483a;box-shadow:0 14px 36px rgba(23,50,39,.28);color:#173227;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-size:16px;font-weight:750;line-height:1.5;display:flex;align-items:center;gap:12px;transition:opacity .25s ease;';
-        toast.innerHTML = `<span style="font-size:22px;line-height:1;flex:none">🤖</span><div style="flex:1;min-width:0"><div>本次 AI 代入使用模型：</div><div style="color:#b5441b;font-size:17px;font-weight:900">${pretty} <span style="font-size:13.5px;font-weight:600;color:#5e745f">(${String(modelId).replace(/[<>&"]/g,'')})</span></div></div><button type="button" aria-label="關閉提示" style="border:0;background:transparent;color:#6f756c;font-size:22px;line-height:1;cursor:pointer;padding:2px 6px">×</button>`;
-        host.appendChild(toast);
-        toast.querySelector('button').onclick = () => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); };
-        clearTimeout(toast._hideTimer);
-        toast._hideTimer = setTimeout(() => {
-          if (toast && toast.parentNode) { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 260); }
-        }, 9000);
+        toast.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:calc(100vw - 28px);padding:8px 16px;border-radius:999px;background:linear-gradient(135deg,#fffaf0 0%,#eef6f0 100%);border:2px solid #24483a;box-shadow:0 10px 30px rgba(23,50,39,.25);color:#173227;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-size:15.5px;font-weight:800;line-height:1.4;display:inline-flex;align-items:center;gap:10px;white-space:nowrap;';
+        toast.innerHTML = `<span style="font-size:19px;line-height:1;flex:none">🤖</span><span>本次 AI 代入模型：<strong style="color:#b5441b;font-weight:900">${pretty}</strong> <span style="font-size:13.5px;font-weight:650;color:#5e745f">(${String(modelId).replace(/[<>&"]/g,'')}｜${hhmm})</span></span><button type="button" aria-label="關閉模型提示" title="關閉" style="border:1px solid #d7c3aa;background:#fff;color:#6f756c;width:24px;height:24px;border-radius:50%;font-size:16px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none">×</button>`;
+        document.body.appendChild(toast);
+        toast.querySelector('button').onclick = () => toast.remove();
       } catch (e) {}
     };
 
