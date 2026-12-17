@@ -1,3 +1,28 @@
+
+    /* === AI 代入模型即時提示彈出橫幅（零版面異動） === */
+    window.showAiModelUsedNotice = function showAiModelUsedNotice(modelId) {
+      if (!modelId) return;
+      try {
+        const pretty = String(modelId).split('-').map(w => /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
+        let toast = document.getElementById('aiModelUsedToast');
+        if (!toast) {
+          toast = document.createElement('div');
+          toast.id = 'aiModelUsedToast';
+          toast.setAttribute('role', 'status');
+          toast.setAttribute('aria-live', 'polite');
+          toast.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;max-width:min(460px,calc(100vw - 32px));padding:13px 18px;border-radius:14px;background:linear-gradient(135deg,#fffaf0 0%,#eef6f0 100%);border:2px solid #24483a;box-shadow:0 14px 36px rgba(23,50,39,.24);color:#173227;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-size:16px;font-weight:750;line-height:1.5;display:flex;align-items:center;gap:12px;transition:opacity .25s ease;';
+          document.body.appendChild(toast);
+        }
+        toast.innerHTML = `<span style="font-size:22px;line-height:1;flex:none">🤖</span><div style="flex:1;min-width:0"><div>本次 AI 代入使用模型：</div><div style="color:#b5441b;font-size:17px;font-weight:900">${pretty} <span style="font-size:13.5px;font-weight:600;color:#5e745f">(${String(modelId).replace(/[<>&"]/g,'')})</span></div></div><button type="button" aria-label="關閉提示" style="border:0;background:transparent;color:#6f756c;font-size:22px;line-height:1;cursor:pointer;padding:2px 6px">×</button>`;
+        toast.querySelector('button').onclick = () => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); };
+        toast.style.opacity = '1';
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+          if (toast && toast.parentNode) { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 260); }
+        }, 9000);
+      } catch (e) {}
+    }
+
 /* AI 智慧輔助：只帶入原始資料明確記載的資訊；不足或矛盾資訊保留空白並提示。 */
 const AiAssistant=(()=>{
   const KEY='resident_card_gemini_api_key_session',PASSWORD_HASH_KEY='resident_card_ai_settings_password_hash',HEALTH_KEY='resident_card_gemini_health_session',HEALTH_TTL=15*60*1000; let files=[],dedicatedHeadshotFile=null,settingsUnlocked=false,activeAnalysisAbort=null,analysisRunning=false,transientHealth=null;
@@ -2628,6 +2653,7 @@ const AiAssistant=(()=>{
         }
 
         let out=(await r.json()).candidates?.[0]?.content?.parts?.[0]?.text;
+        if(out && typeof window.showAiModelUsedNotice==='function'){ window.showAiModelUsedNotice(model); }
         assertActive(abortSignal,overallDeadline);
         if(!out)throw Error(`模型 ${model} 未回傳內容`);
         const parsed=JSON.parse(out);
