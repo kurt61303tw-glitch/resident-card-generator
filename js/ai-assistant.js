@@ -2341,29 +2341,30 @@ const AiAssistant=(()=>{
   }
   function getModelScore(name){
     const n=(name||'').toLowerCase();
-    // 嚴格排除語音 TTS、音訊 Audio、繪圖 Imagen、向量 Embedding、搜尋問答 AQA 等非純文字/多模態推理模型
-    if(n.includes('tts')||n.includes('audio')||n.includes('imagen')||n.includes('embed')||n.includes('aqa')||n.includes('whisper')||n.includes('realtime')){
+    // 嚴格排除語音 TTS、音訊 Audio、生圖 Image/Imagen、影片 Veo、向量 Embedding、即時串流 Live 等非文字/圖片辨識模型
+    if(!n.startsWith('gemini-'))return -9999;
+    if(/(tts|audio|image|imagen|veo|embedding|embed|aqa|live|realtime|whisper|robotics|computer-use|learnlm)/i.test(n)){
       return -9999;
     }
-    if(!n.includes('gemini'))return 0;
+    if(n==='gemini-flash-latest')return 2700;
+    if(n==='gemini-pro-latest')return 2550;
 
     // 動態解析模型版本號 (例如 gemini-3.5-flash -> 3.5, gemini-3.0 -> 3.0, gemini-2.5 -> 2.5)
     // 即使未來 Google 發布 3.0、3.5、4.0 等最新模型，也能動態獲得最高分並排在第一順位！
-    const verMatch=n.match(/gemini-(\d+(?:\.\d+)?)/);
+    const verMatch=n.match(/^gemini-(\d+(?:\.\d+)?)/);
     const ver=verMatch?parseFloat(verMatch[1]):1.0;
 
     // 基礎分：版本號越高越優先 (3.0 -> 3000, 2.5 -> 2500, 2.0 -> 2000, 1.5 -> 1500)
     let score=Math.round(ver*1000);
 
-    // 優先順序：Flash 系列為最高優先 (速度最快、性價比最高、長照評估極速直出)
+    // 同版本優先順序：標準 Flash > Pro > Flash-Lite，並優先選擇正式穩定版
     if(n.includes('flash')){
-      score+=600;
-      if(!n.includes('lite'))score+=100; // 標準 Flash 高於 Lite
-      if(n.includes('preview')||n.includes('exp'))score+=50; // 最新預覽版優先嘗試
-      if(n.endsWith('-latest')||n.endsWith('-001'))score+=20;
+      score+=(n.includes('lite')||n.includes('8b'))?300:600;
     }else if(n.includes('pro')){
-      score+=200; // Pro 系列深度推理次之
+      score+=450;
     }
+    if(!n.includes('preview')&&!n.includes('exp'))score+=40;
+    if(n.endsWith('-latest')||n.endsWith('-001'))score+=20;
 
     return score;
   }
@@ -2424,7 +2425,7 @@ const AiAssistant=(()=>{
   async function getAvailableGeminiModels(key,abortSignal,deadline){
     const cached=getHealth(key);
     if(cached&&Array.isArray(cached.models)&&cached.models.length)return cached.models;
-    const defaultModels=['gemini-2.0-flash','gemini-1.5-flash','gemini-1.5-pro'];
+    const defaultModels=['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'];
     let lastError=null;
     for(let attempt=1;attempt<=2;attempt++){
       assertActive(abortSignal,deadline);
@@ -2577,7 +2578,7 @@ const AiAssistant=(()=>{
 只輸出 JSON：{"portraitImageIndex":null,"nameZh":"","nameSecondary":"","gender":"","medicalHistory":[],"consciousness":"","consciousnessOther":"","hearing":"","hearingOther":"","vision":"","visionOther":"","dietTexture":"","dietTextureOther":"","dietAssistance":"","dietAssistanceOther":"","aids":[],"aidsOther":"","transferAbility":"","transferAbilityOther":"","elimination":[],"eliminationOther":"","precautions":[],"precautionOther":"","issues":[]}。\n原始資料：${text||'（未提供文字）'}`;
 
     assertActive(abortSignal,overallDeadline);
-    const models=Array.isArray(candidateModels)&&candidateModels.length?candidateModels:['gemini-2.0-flash','gemini-1.5-flash','gemini-1.5-pro'];
+    const models=Array.isArray(candidateModels)&&candidateModels.length?candidateModels:['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'];
     let lastErr=null;
     const isMultimodal=Boolean(parts&&parts.length>0);
     // 多頁 PDF / 圖像多模態辨識給予充裕處理時間（最多 36 秒），純文字則 15 秒
