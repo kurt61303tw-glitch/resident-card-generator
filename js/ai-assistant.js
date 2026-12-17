@@ -1,27 +1,58 @@
 
-    /* === AI 代入模型即時提示彈出橫幅（零版面異動） === */
+    /* === 最新模型偵測與 AI 代入模型即時提示（支援 Dialog Top-Layer，零版面異動） === */
+    window.pickLatestGeminiModelInfo = function(models) {
+      try {
+        const score = id => {
+          const m = String(id || '').toLowerCase().match(/^gemini-(\d+(?:\.\d+)?)(?:-(.+))?$/);
+          if (!m) return -1;
+          const ver = parseFloat(m[1]);
+          const suf = m[2] || '';
+          if (/(embedding|embed|imagen|image|veo|tts|audio|live|realtime|aqa|robotics|computer-use|deep-research|learnlm|whisper)/.test(suf)) return -1;
+          let tier = 50;
+          if (/^neon\b/.test(suf)) tier = 95;
+          else if (/^pro\b/.test(suf) && !/exp|001/.test(suf)) tier = 90;
+          else if (/^flash\b/.test(suf) && !/lite|8b/.test(suf)) tier = 88;
+          else if (/^hydrogen\b/.test(suf)) tier = 86;
+          else if (/^argon\b/.test(suf)) tier = 84;
+          else if (/^carbon\b/.test(suf)) tier = 82;
+          else if (/flash-lite/.test(suf)) tier = 60;
+          if (/preview|exp/.test(suf)) tier -= 5;
+          return ver * 1000 + tier;
+        };
+        const ranked = (models || [])
+          .filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+          .map(m => String(m.name || m || '').replace(/^models\//, ''))
+          .map(id => ({ id, s: score(id) }))
+          .filter(x => x.s > 0)
+          .sort((a, b) => b.s - a.s);
+        if (!ranked.length) return '';
+        const id = ranked[0].id;
+        const pretty = id.split('-').map(w => /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
+        return `${pretty} (${id})`;
+      } catch (e) { return ''; }
+    };
+
     window.showAiModelUsedNotice = function showAiModelUsedNotice(modelId) {
       if (!modelId) return;
       try {
         const pretty = String(modelId).split('-').map(w => /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
-        let toast = document.getElementById('aiModelUsedToast');
-        if (!toast) {
-          toast = document.createElement('div');
-          toast.id = 'aiModelUsedToast';
-          toast.setAttribute('role', 'status');
-          toast.setAttribute('aria-live', 'polite');
-          toast.style.cssText = 'position:fixed;top:20px;right:20px;z-index:99999;max-width:min(460px,calc(100vw - 32px));padding:13px 18px;border-radius:14px;background:linear-gradient(135deg,#fffaf0 0%,#eef6f0 100%);border:2px solid #24483a;box-shadow:0 14px 36px rgba(23,50,39,.24);color:#173227;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-size:16px;font-weight:750;line-height:1.5;display:flex;align-items:center;gap:12px;transition:opacity .25s ease;';
-          document.body.appendChild(toast);
-        }
+        const host = document.querySelector('dialog[open]') || document.body;
+        let old = document.getElementById('aiModelUsedToast');
+        if (old) old.remove();
+        const toast = document.createElement('div');
+        toast.id = 'aiModelUsedToast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        toast.style.cssText = 'position:fixed;top:20px;right:20px;z-index:2147483647;max-width:min(460px,calc(100vw - 32px));padding:13px 18px;border-radius:14px;background:linear-gradient(135deg,#fffaf0 0%,#eef6f0 100%);border:2px solid #24483a;box-shadow:0 14px 36px rgba(23,50,39,.28);color:#173227;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-size:16px;font-weight:750;line-height:1.5;display:flex;align-items:center;gap:12px;transition:opacity .25s ease;';
         toast.innerHTML = `<span style="font-size:22px;line-height:1;flex:none">🤖</span><div style="flex:1;min-width:0"><div>本次 AI 代入使用模型：</div><div style="color:#b5441b;font-size:17px;font-weight:900">${pretty} <span style="font-size:13.5px;font-weight:600;color:#5e745f">(${String(modelId).replace(/[<>&"]/g,'')})</span></div></div><button type="button" aria-label="關閉提示" style="border:0;background:transparent;color:#6f756c;font-size:22px;line-height:1;cursor:pointer;padding:2px 6px">×</button>`;
+        host.appendChild(toast);
         toast.querySelector('button').onclick = () => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 250); };
-        toast.style.opacity = '1';
         clearTimeout(toast._hideTimer);
         toast._hideTimer = setTimeout(() => {
           if (toast && toast.parentNode) { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 260); }
         }, 9000);
       } catch (e) {}
-    }
+    };
 
 /* AI 智慧輔助：只帶入原始資料明確記載的資訊；不足或矛盾資訊保留空白並提示。 */
 const AiAssistant=(()=>{
@@ -655,7 +686,7 @@ const AiAssistant=(()=>{
       if (resp.ok) {
         const data = await resp.json().catch(() => ({}));
         const count = (data.models || []).length;
-        return { ok: true, count };
+        const latestModel = window.pickLatestGeminiModelInfo ? window.pickLatestGeminiModelInfo(data.models || []) : ''; return { ok: true, count, latestModel };
       } else {
         const errData = await resp.json().catch(() => ({}));
         const msg = errData.error?.message || `HTTP ${resp.status} ${resp.statusText}`;
@@ -740,7 +771,7 @@ const AiAssistant=(()=>{
       try {
         const result = await verifyGeminiApiKey(val);
         if (result.ok) {
-          setAiKeyStatus('success', '連線驗證成功！此金鑰為 Google 官方合法有效金鑰，可正常使用。');
+          setAiKeyStatus('success', result.latestModel ? `連線驗證成功！將自動優先帶入最新模型：${result.latestModel}` : '連線驗證成功！此金鑰為 Google 官方合法有效金鑰，可正常使用。');
         } else {
           setAiKeyStatus('error', result.error);
         }
@@ -776,7 +807,7 @@ const AiAssistant=(()=>{
         }
 
         setApiKey(val);
-        setAiKeyStatus('success', '連線驗證成功！金鑰已安全保存於本機。');
+        setAiKeyStatus('success', result.latestModel ? `連線驗證成功！金鑰已保存（優先模型：${result.latestModel}）。` : '連線驗證成功！金鑰已安全保存於本機。');
         setTimeout(() => {
           closeAiKeyDialog();
         }, 600);
