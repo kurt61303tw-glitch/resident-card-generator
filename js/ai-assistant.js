@@ -1,5 +1,32 @@
 
     /* === 最新模型偵測與 AI 代入模型即時提示（支援 Dialog Top-Layer，零版面異動） === */
+    window.sortGeminiModelsLatestFirst = function(modelList) {
+      try {
+        const list = Array.isArray(modelList) ? [...new Set(modelList.filter(Boolean))] : [];
+        if (!list.length) return list;
+        const score = id => {
+          const lower = String(id || '').toLowerCase();
+          if (/(embedding|embed|imagen|image|veo|tts|audio|live|realtime|aqa|robotics|computer-use|deep-research|learnlm|whisper)/.test(lower)) return -1;
+          const m = lower.match(/^gemini-(\d+(?:\.\d+)?)(?:-(.+))?$/);
+          if (!m) return lower === 'gemini-flash-latest' ? 1500 : (lower === 'gemini-pro-latest' ? 1400 : 100);
+          const ver = parseFloat(m[1]);
+          const suf = m[2] || '';
+          let tier = 50;
+          if (/^neon\b/.test(suf)) tier = 95;
+          else if (/^pro\b/.test(suf) && !/exp|001/.test(suf)) tier = 90;
+          else if (/^flash\b/.test(suf) && !/lite|8b/.test(suf)) tier = 88;
+          else if (/^hydrogen\b/.test(suf)) tier = 86;
+          else if (/^argon\b/.test(suf)) tier = 84;
+          else if (/^carbon\b/.test(suf)) tier = 82;
+          else if (/flash-lite/.test(suf)) tier = 60;
+          if (/preview|exp/.test(suf)) tier -= 5;
+          return ver * 1000 + tier;
+        };
+        const scored = list.map(id => ({ id, s: score(id) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).map(x => x.id);
+        return scored.length ? scored : list;
+      } catch (e) { return modelList; }
+    };
+
     window.pickLatestGeminiModelInfo = function(models) {
       try {
         const score = id => {
@@ -2477,7 +2504,7 @@ const AiAssistant=(()=>{
   }
   async function getAvailableGeminiModels(key,abortSignal,deadline){
     const cached=getHealth(key);
-    if(cached&&Array.isArray(cached.models)&&cached.models.length)return cached.models;
+    if(cached&&Array.isArray(cached.models)&&cached.models.length)return window.sortGeminiModelsLatestFirst?window.sortGeminiModelsLatestFirst(cached.models):cached.models;
     const defaultModels=['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'];
     let lastError=null;
     for(let attempt=1;attempt<=2;attempt++){
@@ -2496,8 +2523,9 @@ const AiAssistant=(()=>{
           .filter(name=>getModelScore(name)>0)
           .sort((a,b)=>getModelScore(b)-getModelScore(a)):[];
         if(valid.length){
-          saveHealth(key,valid);
-          return valid;
+          const sortedValid=window.sortGeminiModelsLatestFirst?window.sortGeminiModelsLatestFirst(valid):valid;
+          saveHealth(key,sortedValid);
+          return sortedValid;
         }
       }catch(e){
         assertActive(abortSignal,deadline);
