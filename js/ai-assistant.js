@@ -220,7 +220,8 @@ const AiAssistant=(()=>{
     if (/腦中風|中風|cva\b|腦梗塞|腦出血|腦梗死|偏癱|半身不遂|stroke/i.test(name)) score = 110;
     else if (/心肌梗塞|心衰竭|chf\b|ami\b|急性冠心症|心臟衰竭/i.test(name)) score = 105;
     else if (/巴金森|帕金森|parkinson/i.test(name)) score = 100;
-    else if (/失智|阿茲海默|dementia|認知障礙/i.test(name)) score = 100;
+    else if (/失智|阿茲海默|dementia/i.test(name)) score = 100;
+    else if (/智能障礙|心智障礙|腦性麻痺|脊髓損傷|思覺失調/i.test(name)) score = 100;
     else if (/洗腎|血液透析|腹膜透析|尿毒症|esrd\b|慢性腎衰竭|慢性腎臟病|ckd\b/i.test(name)) score = 96;
     else if (/惡性腫瘤|癌症|癌|cancer|carcinoma|malignan/i.test(name)) score = 95;
     else if (/吸入性肺炎|呼吸衰竭|肺炎|pneumonia/i.test(name)) score = 92;
@@ -1287,16 +1288,20 @@ const AiAssistant=(()=>{
     // 全文重大疾病庫深度檢索（雙引擎離線多元擴充，排除白內障/青光眼等感官項目，且絕不可命中未勾選方框與功能性題目）
     const diseaseLibrary = [
       { name: '腦中風', regex: /腦中風|中風|CVA\b|腦梗塞|腦出血|腦梗死|偏癱|半身不遂|Stroke/i },
-      { name: '高血壓', regex: /高血壓|HTN\b|Hypertension/i },
-      { name: '糖尿病', regex: /糖尿病|DM\b|Type 2 DM|T2DM\b|Diabetes/i },
-      { name: '失智症', regex: /失智症|失智|阿茲海默|Dementia|認知障礙|血管性失智|AD\b/i },
+      { name: '高血壓', regex: /高血壓|\bHTN\b|Hypertension/i },
+      { name: '糖尿病', regex: /糖尿病|\bDM\b|Type 2 DM|\bT2DM\b|Diabetes/i },
+      { name: '失智症', regex: /失智症|失智|阿茲海默|Dementia|血管性失智|Alzheimer/i },
+      { name: '智能障礙', regex: /智能障礙|心智障礙|智能不足|智障|Intellectual disability/i },
+      { name: '腦性麻痺', regex: /腦性麻痺|腦麻|Cerebral palsy/i },
+      { name: '脊髓損傷', regex: /脊髓損傷|Spinal cord injury/i },
+      { name: '思覺失調症', regex: /思覺失調症|思覺失調|Schizophrenia/i },
       { name: '巴金森氏症', regex: /巴金森|帕金森|Parkinson/i },
-      { name: '慢性腎臟病', regex: /慢性腎臟病|CKD\b|洗腎|血液透析|腹膜透析|腎衰竭|尿毒症|ESRD\b/i },
-      { name: '冠狀動脈心臟病', regex: /冠狀動脈|冠心病|CAD\b|心衰竭|CHF\b|心律不整|心肌梗塞|AMI\b|心瓣膜|心臟病/i },
-      { name: '慢性阻塞性肺病', regex: /慢性阻塞性肺病|COPD\b|肺氣腫|慢性支氣管炎|氣喘|Asthma\b/i },
+      { name: '慢性腎臟病', regex: /慢性腎臟病|\bCKD\b|洗腎|血液透析|腹膜透析|腎衰竭|尿毒症|\bESRD\b/i },
+      { name: '冠狀動脈心臟病', regex: /冠狀動脈|冠心病|\bCAD\b|心衰竭|\bCHF\b|心律不整|心肌梗塞|\bAMI\b|心瓣膜|心臟病/i },
+      { name: '慢性阻塞性肺病', regex: /慢性阻塞性肺病|\bCOPD\b|肺氣腫|慢性支氣管炎|氣喘|\bAsthma\b/i },
       { name: '骨質疏鬆症', regex: /骨質疏鬆|骨鬆/i },
-      { name: '骨折', regex: /骨折|Fracture\b|爆裂性骨折/i },
-      { name: '退化性關節炎', regex: /退化性關節炎|關節退化|OA\b|人工膝關節|膝關節置換/i },
+      { name: '骨折', regex: /骨折|\bFracture\b|爆裂性骨折/i },
+      { name: '退化性關節炎', regex: /退化性關節炎|關節退化|\bOA\b|人工膝關節|膝關節置換/i },
       { name: '高血脂症', regex: /高血脂|高血脂症|Hyperlipidemia|高膽固醇|Dyslipidemia/i },
       { name: '痛風', regex: /痛風|高尿酸|Gout\b/i },
       { name: '攝護腺肥大', regex: /攝護腺肥大|前列腺肥大|BPH\b/i },
