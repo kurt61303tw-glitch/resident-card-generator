@@ -1762,41 +1762,36 @@ function fitMaxLinesText(el, maxLines = 3, defaultFontSize = 28, minFontSize = 2
  * 若超過規定行數則動態調整字體大小，優先調小外語字級；
  * 僅當外語已縮至最小仍超過行數時，才微調中文字體。
  */
-function fitMedHistoryLines(containerEl, maxLines = 2) {
+function fitMedHistoryLines(containerEl, maxLines = 3) {
   if (!containerEl) return;
   const zhEl = containerEl.querySelector('#card-header-med-zh');
   const transEl = containerEl.querySelector('#card-header-med-trans');
   if (!zhEl) return;
 
-  // 檢測是否超出規定行數（暫時解除 clamp 獲取精確展開高度）
-  const checkExceed = () => {
-    const prevClamp = containerEl.style.webkitLineClamp;
-    containerEl.style.webkitLineClamp = 'unset';
-    const computed = window.getComputedStyle(containerEl);
-    const lh = parseFloat(computed.lineHeight) || 35;
-    const maxH = Math.ceil(lh * maxLines) + 6;
-    const actualH = containerEl.scrollHeight;
-    containerEl.style.webkitLineClamp = prevClamp;
-    return actualH > maxH;
-  };
+  // 雙軌審查定案：中越獨立上下分行，外語絕不拖小中文；中文下限 22px、外語下限 16px，最多允許中1行+外2行防「...」截斷
+  containerEl.style.webkitLineClamp = '3';
+  containerEl.style.display = 'block';
+  containerEl.style.overflow = 'visible';
 
-  // 重設為初始預設標準字級
+  const maxW = containerEl.clientWidth || 620;
+  zhEl.style.display = 'block';
+  zhEl.style.lineHeight = '1.22';
   zhEl.style.fontSize = '34px';
-  if (transEl) transEl.style.fontSize = '32px';
 
-  // 1. 優先調整外語字體大小（從 31px 逐級遞減至 12px）
-  if (transEl && checkExceed()) {
-    for (let sz = 31; sz >= 12; sz -= 1) {
-      transEl.style.fontSize = sz + 'px';
-      if (!checkExceed()) break; // 外語縮小後已落入規定行數內，保留中文字級不變
-    }
+  // 1. 中文獨立自適應（盡量保持單行大字，最低保護下限 22px）
+  for (let sz = 34; sz >= 22; sz -= 1) {
+    zhEl.style.fontSize = sz + 'px';
+    if (zhEl.scrollHeight <= Math.ceil(sz * 1.45)) break;
   }
 
-  // 2. 僅在外語已縮至最小（或無外語）仍超出規定行數時，才微調中文（從 33px 逐級遞減至 18px）
-  if (checkExceed()) {
-    for (let sz = 33; sz >= 18; sz -= 1) {
-      zhEl.style.fontSize = sz + 'px';
-      if (!checkExceed()) break;
+  // 2. 外語獨立自適應（中文不連動縮小；外語最多 2 行，最低保護下限 16px）
+  if (transEl) {
+    transEl.style.display = 'block';
+    transEl.style.lineHeight = '1.22';
+    transEl.style.marginTop = '3px';
+    for (let sz = 28; sz >= 16; sz -= 1) {
+      transEl.style.fontSize = sz + 'px';
+      if (transEl.scrollHeight <= Math.ceil(sz * 1.25 * 2) + 4) break;
     }
   }
 }
@@ -2093,7 +2088,7 @@ function renderCardPreview() {
   }
 
   // 中文與外語病史字級獨立自適應（中外語完全解耦，外語優先適應微調，中文保證大字級）
-  fitMedHistoryLines(document.getElementById('card-header-med-combined'), 2);
+  fitMedHistoryLines(document.getElementById('card-header-med-combined'), 3);
 
 
   FitEngine.autoFit(
