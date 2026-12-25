@@ -37,6 +37,21 @@ const TranslationEngine = {
   },
 
   /**
+   * 登錄 AI 同步產出的疾病／術後外語翻譯至動態快取（僅供字典未收錄之冷門／特殊詞條補位，絕不覆蓋標準字典）
+   */
+  registerAiTranslation(zhTerm, translatedText, targetLang = this.currentLang) {
+    const lang = targetLang || this.currentLang;
+    if (!lang || lang === 'zh-only') return false;
+    const zh = String(zhTerm || '').trim();
+    const tr = String(translatedText || '').trim();
+    if (!zh || !tr || /[\u4e00-\u9fa5]/.test(tr)) return false;
+    const cacheKey = `${lang}:${zh}`;
+    this.cache[cacheKey] = tr;
+    this.saveCache();
+    return true;
+  },
+
+  /**
    * 檢查並過濾文字：在外語模式下，絕不允許任何中文字元通過
    */
   filterNonChinese(text) {

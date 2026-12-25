@@ -2022,12 +2022,28 @@ const AiAssistant=(()=>{
       d.gender = '';
       markPending('性別');
     }
-    // 4. 主要疾病：保留最多 3 項已記載診斷；雙語內容由排版層自動壓入兩行。
+    // 4. 主要疾病：保留最多 3 項已記載診斷；雙語內容由排版層自動壓入兩行，並保留 AI 同步產出之外語翻譯供字典補位。
     let rawMeds = raw?.medicalHistory;
     if (typeof rawMeds === 'string') {
       rawMeds = rawMeds.split(/[,，、;\n\r]+/).map(x => x.trim()).filter(Boolean);
     }
-    const sourceMeds=Array.isArray(rawMeds)?rawMeds.map(x=>formatConciseSurgicalDisease(String(x).trim(), contextText)).filter(x=>x.length>=2&&x.length<=30 && !/[:：]$/.test(x) && !/^(?:白內障|青光眼)$/.test(x) && !/(?:mmHg|kg|體重|收縮壓|舒張壓|脈搏|呼吸|體溫|體位量測|護理評估|護理計畫|社工計畫|目前用藥|管路概況|門診記錄|住院記錄|營養治療|生化檢查|定期健康評估)/.test(x)):[];
+    const rawMedTransArr = Array.isArray(raw?.medicalHistoryTranslations) ? raw.medicalHistoryTranslations : [];
+    const medTransMap = {};
+    const sourceMeds = [];
+    if (Array.isArray(rawMeds)) {
+      rawMeds.forEach((rawItem, idx) => {
+        const origStr = String(rawItem || '').trim();
+        const cleanedStr = formatConciseSurgicalDisease(origStr, contextText);
+        if (cleanedStr.length >= 2 && cleanedStr.length <= 30 && !/[:：]$/.test(cleanedStr) && !/^(?:白內障|青光眼)$/.test(cleanedStr) && !/(?:mmHg|kg|體重|收縮壓|舒張壓|脈搏|呼吸|體溫|體位量測|護理評估|護理計畫|社工計畫|目前用藥|管路概況|門診記錄|住院記錄|營養治療|生化檢查|定期健康評估)/.test(cleanedStr)) {
+          sourceMeds.push(cleanedStr);
+          const transCandidate = typeof rawMedTransArr[idx] === 'string' ? rawMedTransArr[idx].trim() : '';
+          if (transCandidate && !/[\u4e00-\u9fa5]/.test(transCandidate)) {
+            medTransMap[cleanedStr] = transCandidate;
+            if (origStr && origStr !== cleanedStr) medTransMap[origStr] = transCandidate;
+          }
+        }
+      });
+    }
     let filteredMeds = sourceMeds;
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
@@ -2054,6 +2070,7 @@ const AiAssistant=(()=>{
       issues.push('主要疾病：原始資料未明確記載診斷，已保留空白，請人工補登。');
     }
     d.medicalHistory = meds;
+    d.medicalHistoryTranslationMap = medTransMap;
     // 5. 外表意識：未知時留白，不預設清醒。
     let cVal = typeof raw?.consciousness === 'string' ? raw.consciousness.trim() : '';
     if (cVal) {
@@ -2774,6 +2791,8 @@ const AiAssistant=(()=>{
         - 若挑出的主要疾病中文總字數 <= 16 字、無長括號／分期且預估外語翻譯 <= 55 字元，請完整保留原病名（如「左側股骨頸骨折、糖尿病」），不刻意縮減。
         - 僅當中文總字數 > 16 字、含詳細解剖位置／分期／長括號，或預估越／印文翻譯 > 55 字元（會導致卡片超過兩行）時，才啟動精簡：去除過細分期、解剖位置與冗長括號，保留臨床核心病名（例如「右肺中葉肺腺癌第IVB期（合併脊椎及腦轉移）」精簡為「肺腺癌（轉移）」），嚴禁刪除失智、癲癇、中風、癌症、洗腎等重大交班紅旗！
         - 【務必保留「術後」並簡潔描述】：若原病歷明確記載癌症或疾病曾經開刀／切除／術後（例如「10年前大腸癌第三期術後」、「10年前膽囊切除手術」、「20年前患側腎臟切除手術(不明側)」），【絕不可】把「術後」刪掉只寫「大腸癌」，應簡潔保留手術資訊，輸出為「大腸癌術後」、「膽囊切除術後」、「腎臟切除術後」，讓照護人員一眼掌握曾開刀過；若原文未記載開刀或術後，則不可自行加上「術後」。
+        - 【不足 3 項時納入重要手術史】：若重大內科疾病不足 3 項，原文明確記載之器官切除、癌症術後、心臟支架／瓣膜／節律器置換術後、腦部手術或骨折術後等重要手術史，請一併納入 medicalHistory（最多 3 項），不要漏掉；若原文實際上僅有 1～2 項明確病史則照實回傳，絕不硬湊。
+        - 【同步輸出第二語言疾病翻譯（medicalHistoryTranslations）】：請與 medicalHistory 陣列嚴格 1 對 1 順序對應，將每一項疾病精準翻譯成目前選取之第二語言（目前模式：${currentLang === 'zh-only' ? '純中文，請回傳空陣列 []' : currentLang}，例如越語 ["Sau phẫu thuật ung thư đại tràng", "Sau phẫu thuật cắt túi mật", "Sau phẫu thuật cắt thận"]），絕不可殘留中文字元！
      0.5. 【嚴格醫學邏輯與忠實原診斷原則（適用於所有疾病）】：
         - 所有疾病名稱必須嚴格符合臨床醫學分類與病歷原文，嚴禁將不同病因或不同診斷類別的疾病互相替換、歸類或推測。
         - 特別禁止之常見混淆：智能障礙／心智障礙 ≠ 失智症；譫妄（急性意識混亂）≠ 失智症；思覺失調症／躁鬱症／憂鬱症等精神疾病 ≠ 失智症；腦出血 ≠ 腦梗塞；腦性麻痺 ≠ 腦中風；巴金森氏症 ≠ 失智症（除非病歷明載合併失智）；第1型與第2型糖尿病不得混改；慢性腎臟病／洗腎 ≠ 泌尿道感染。
@@ -2809,7 +2828,7 @@ const AiAssistant=(()=>{
     - 外表意識、視聽與注意事項只填有資料支持的內容；不可為了填滿欄位而以常規或預設值補猜。
     資料未提及、無法辨識或前後矛盾時，相關值留空或回傳空陣列，並在 issues 記錄待確認原因。不得把「未勾選」一律當成「否」；只有表單語意明確時才可如此解讀。若圖片中有清晰大頭照，portraitImageIndex 填 0 起始序號，否則留空。
 
-只輸出 JSON：{"portraitImageIndex":null,"nameZh":"","nameSecondary":"","gender":"","medicalHistory":[],"consciousness":"","consciousnessOther":"","hearing":"","hearingOther":"","vision":"","visionOther":"","dietTexture":"","dietTextureOther":"","dietAssistance":"","dietAssistanceOther":"","aids":[],"aidsOther":"","transferAbility":"","transferAbilityOther":"","elimination":[],"eliminationOther":"","precautions":[],"precautionOther":"","issues":[]}。\n原始資料：${text||'（未提供文字）'}`;
+只輸出 JSON：{"portraitImageIndex":null,"nameZh":"","nameSecondary":"","gender":"","medicalHistory":[],"medicalHistoryTranslations":[],"consciousness":"","consciousnessOther":"","hearing":"","hearingOther":"","vision":"","visionOther":"","dietTexture":"","dietTextureOther":"","dietAssistance":"","dietAssistanceOther":"","aids":[],"aidsOther":"","transferAbility":"","transferAbilityOther":"","elimination":[],"eliminationOther":"","precautions":[],"precautionOther":"","issues":[]}。\n原始資料：${text||'（未提供文字）'}`;
 
     assertActive(abortSignal,overallDeadline);
     const models=Array.isArray(candidateModels)&&candidateModels.length?candidateModels:['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'];
@@ -3273,7 +3292,12 @@ const AiAssistant=(()=>{
         if (window.resident) resident.gender = '';
       }
 
-      // 4. 疾病史保護
+      // 4. 疾病史保護（先登錄 AI 同步產出之第二語言補位翻譯，確保罕見病名／特殊手術史 1 對 1 完整翻譯不漏翻）
+      if (d.medicalHistoryTranslationMap && typeof TranslationEngine !== 'undefined' && typeof TranslationEngine.registerAiTranslation === 'function') {
+        Object.entries(d.medicalHistoryTranslationMap).forEach(([zhTerm, transVal]) => {
+          TranslationEngine.registerAiTranslation(zhTerm, transVal, lang);
+        });
+      }
       const userMeds = [effectiveUserEdits?.med1, effectiveUserEdits?.med2, effectiveUserEdits?.med3].filter(Boolean);
       const hasUserMeds = userMeds.length > 0 && userMeds[0] !== '主要診斷待確認';
       const history = [...(d.medicalHistory || [])];
