@@ -1318,12 +1318,15 @@ const AiAssistant=(()=>{
     const isDiseaseTableHeaderNoise = raw => {
       const hw = normalizeHalfWidth(raw).trim();
       if (!hw) return true;
-      if (/^(?:dx|診斷\s*dx|dx\s*科別|科別|日期|門診記錄|住院記錄|醫療類型|住院原因|疾病診斷|檢查結果|評估表名稱|主診斷|次診斷|疾病史|其他疾病|癌症|無|不知道|是|否|未載明|部位|其他|生命徵象|家族病史|手術史|身高|體重|收縮壓|舒張壓|脈搏|體溫|五樓|床位|開案日|生日|男性|女性|姓名|勾選|摘要|評估|正常)$/i.test(hw)) return true;
-      if (/(?:^|\s)dx(?:\s|$)/i.test(hw) || /科別|日期|門診記錄|住院記錄|醫療類型|住院原因|檢查結果|評估表名稱/.test(hw)) return true;
+      // 任何以冒號結尾的段落標題（如「體位量測：」、「護理計畫：」）絕非疾病名稱
+      if (/[:：]$/.test(hw)) return true;
+      if (/^(?:dx|診斷\s*dx|dx\s*科別|科別|日期|門診記錄|住院記錄|醫療類型|住院原因|疾病診斷|檢查結果|評估表名稱|主診斷|次診斷|疾病史|其他疾病|癌症|無|不知道|是|否|未載明|部位|其他|生命徵象|家族病史|手術史|身高|體重|收縮壓|舒張壓|脈搏|體溫|五樓|床位|開案日|生日|男性|女性|姓名|勾選|摘要|評估|正常|體位量測|護理評估|護理計畫|護理診斷|社工計畫|目前用藥|管路概況|約束情況|傷口情形|跌倒紀錄|營養治療記錄|營養治療|最近三次生化檢查|定期健康評估表|健康摘要|飲食種類|進食方式|個案問題|開始日期)$/i.test(hw)) return true;
+      if (/(?:^|\s)dx(?:\s|$)/i.test(hw) || /科別|日期|門診記錄|住院記錄|醫療類型|住院原因|檢查結果|評估表名稱|體位量測|護理評估|護理計畫|社工計畫|目前用藥|管路概況|約束情況|傷口情形|跌倒紀錄|營養治療|生化檢查|定期健康評估|飲食種類|進食方式|個案問題/.test(hw)) return true;
       return false;
     };
     let foundDiseases = [];
-    const diagRegex = /(?:主\s*診\s*斷|次\s*診\s*斷|出\s*院\s*診\s*斷|臨\s*床\s*診\s*斷|出\s*院\s*主\s*要\s*診\s*斷|診\s*斷|過\s*去\s*病\s*史|既\s*往\s*病\s*史|主要疾病|病名|(?<!家族|個人|疾病|此|無)病\s*史(?!\s*(?:摘要|勾選|調查|評估))|Discharge\s*(?:Diagnos(?:is|es)|Dx)|Final\s*(?:Diagnos(?:is|es)|Dx)|Primary\s*Diagnos(?:is|es)|Admission\s*Diagnos(?:is|es)|Past\s*(?:Medical\s*)?History|Underlying(?:\s*Diseases?)?|Diagnosis|Impression|Dx|PMH)\s*[:：]?\s*([^\n\r]*)/gi;
+    // 僅允許同一行內的水平空白 [ \t\u3000]*，嚴禁跨換行把下一行段落標題（如「體位量測：」）誤抓成診斷！
+    const diagRegex = /(?:主[ \t\u3000]*診[ \t\u3000]*斷|次[ \t\u3000]*診[ \t\u3000]*斷|出[ \t\u3000]*院[ \t\u3000]*診[ \t\u3000]*斷|臨[ \t\u3000]*床[ \t\u3000]*診[ \t\u3000]*斷|出[ \t\u3000]*院[ \t\u3000]*主[ \t\u3000]*要[ \t\u3000]*診[ \t\u3000]*斷|(?<!護理|疾病)診[ \t\u3000]*斷|過[ \t\u3000]*去[ \t\u3000]*病[ \t\u3000]*史|既[ \t\u3000]*往[ \t\u3000]*病[ \t\u3000]*史|其[ \t\u3000]*他[ \t\u3000]*病[ \t\u3000]*史|主要疾病|病名|(?<!家族|個人|疾病|此|無)病[ \t\u3000]*史(?![ \t\u3000]*(?:摘要|勾選|調查|評估))|Discharge[ \t]*(?:Diagnos(?:is|es)|Dx)|Final[ \t]*(?:Diagnos(?:is|es)|Dx)|Primary[ \t]*Diagnos(?:is|es)|Admission[ \t]*Diagnos(?:is|es)|Past[ \t]*(?:Medical[ \t]*)?History|Underlying(?:[ \t]*Diseases?)?|Diagnosis|Impression|Dx|PMH)[ \t\u3000]*[:：]?[ \t\u3000]*([^\n\r]*)/gi;
     let dMatch;
     while ((dMatch = diagRegex.exec(text)) !== null) {
       let chunk = dMatch[1].trim();
@@ -2000,7 +2003,7 @@ const AiAssistant=(()=>{
     if (typeof rawMeds === 'string') {
       rawMeds = rawMeds.split(/[,，、;\n\r]+/).map(x => x.trim()).filter(Boolean);
     }
-    const sourceMeds=Array.isArray(rawMeds)?rawMeds.map(x=>String(x).trim()).filter(x=>x.length>=2&&x.length<=30 && !/^(?:白內障|青光眼)$/.test(x) && !/(?:mmHg|kg|體重|收縮壓|舒張壓|脈搏|呼吸|體溫)/.test(x)):[];
+    const sourceMeds=Array.isArray(rawMeds)?rawMeds.map(x=>String(x).trim()).filter(x=>x.length>=2&&x.length<=30 && !/[:：]$/.test(x) && !/^(?:白內障|青光眼)$/.test(x) && !/(?:mmHg|kg|體重|收縮壓|舒張壓|脈搏|呼吸|體溫|體位量測|護理評估|護理計畫|社工計畫|目前用藥|管路概況|門診記錄|住院記錄|營養治療|生化檢查|定期健康評估)/.test(x)):[];
     let filteredMeds = sourceMeds;
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
