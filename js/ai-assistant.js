@@ -168,7 +168,7 @@ const AiAssistant=(()=>{
       (o?.dietAssistance === '鼻胃管灌食' || o?.dietAssistance === '胃造口灌食') ||
       (o?.elimination && (o.elimination.includes('留置導尿管') || o.elimination.includes('腸造口照護'))) ||
       checkedBox('(?:鼻胃管|尿管|導尿管|氣切|造廔口)').test(text) ||
-      /管路情況[：:\s]*(?!無)(?:鼻胃管|尿管|導尿管|氣切|造廔)|留置(?:鼻胃管|導尿管|尿管|氣切)|使用(?:鼻胃管|導尿管|尿管|氣切)|氣切造口/.test(compact)
+      /管路(?:情況|概況|狀態)[：:\s]*(?!無)(?:鼻胃管|尿管|導尿管|氣切|造廔)|存導尿管|留置(?:鼻胃管|導尿管|尿管|氣切)|使用(?:鼻胃管|導尿管|尿管|氣切)|氣切造口/.test(compact)
     );
     const hasCognitiveRisk = /混亂|譫妄|失智|認知障礙|智能缺損|胡言亂語|躁動|斷續睡眠/.test(compact) || o?.consciousness === '混亂' || o?.consciousness === '譫妄';
     if (/防自拔管路|防拔管/.test(compact) || (hasRealTube && hasCognitiveRisk)) {
@@ -1849,15 +1849,18 @@ const AiAssistant=(()=>{
       if(checkedBox('(?:自行如廁|正常|自理|獨立|continent|self\\s*voiding)').test(eChunk) || (/自行如廁|正常|自理|獨立|continent|self\s*voiding/i.test(eChunk) && !/無法|不能/i.test(eChunk))) o.elimination.push('自行如廁');
     }
 
-    // 留置導尿管防臆測：嚴禁將空白評估表的印刷「□尿管」當成留置尿管！
+    // 留置導尿管防臆測：嚴禁將空白評估表的印刷「□尿管」當成留置尿管！同時相容「管路概況」表格與「排尿方式：存導尿管」
     const elimTubeFieldMatch = text.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r,，。;；]+)/);
     const elimExplicitTubeField = elimTubeFieldMatch ? elimTubeFieldMatch[1].trim() : '';
+    const elimTubeSectionMatch = text.match(/管路概況\s*[:：]?([\s\S]{0,220}?)(?:約束情況|傷口情形|跌倒紀錄|疾病史|生命徵象|$)/);
+    const elimTubeSection = elimTubeSectionMatch ? elimTubeSectionMatch[1] : '';
     const hasExplicitNoTubeElim = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
       (checkedBox('無').test(text) && /管路/.test(text));
 
-    const hasCatheterChecked = checkedBox('(?:導尿管|留置導尿管|尿管|Foley)').test(text);
-    const hasCatheterInTubeField = /尿管|導尿管|Foley/i.test(elimExplicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)/.test(elimExplicitTubeField);
-    const hasCatheterInUrination = /排尿方式\s*[:：]?\s*(?:留置導尿管|導尿管|尿管|集尿袋)/i.test(text);
+    const hasCatheterChecked = checkedBox('(?:導尿管|留置導尿管|存導尿管|尿管|Foley)').test(text);
+    const hasCatheterInTubeField = (/尿管|導尿管|Foley/i.test(elimExplicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)/.test(elimExplicitTubeField)) ||
+      (/導尿管|Foley/i.test(elimTubeSection) && !/拔除|已移除|無(?:留置)?(?:尿管|導尿管)/.test(elimTubeSection));
+    const hasCatheterInUrination = /排尿方式\s*[:：]?\s*(?:存|留置|使用|插)?(?:導尿管|尿管|集尿袋|Foley)/i.test(text);
     const hasExplicitNoCatheter = hasExplicitNoTubeElim ||
       /無(?:留置)?(?:導尿管|尿管)|未留置(?:導尿管|尿管)|拔除(?:導尿管|尿管)|未放尿管/.test(compactText) ||
       /排尿方式\s*[:：]?\s*(?:尿布|尿褲|自行如廁|正常|自解|尿壺)/.test(text);
@@ -1867,7 +1870,7 @@ const AiAssistant=(()=>{
       if (!/拔除(?:導尿管|尿管)|無(?:留置)?(?:導尿管|尿管)/.test(compactText)) {
         hasCatheter = true;
       }
-    } else if (!hasExplicitNoCatheter && /留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管/.test(compactText)) {
+    } else if (!hasExplicitNoCatheter && /存導尿管|留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管|導尿管[^\n]{0,12}(?:矽管|更換|留置)/.test(compactText)) {
       hasCatheter = true;
     }
     if(hasCatheter && !o.elimination.includes('留置導尿管')) o.elimination.push('留置導尿管');
@@ -2368,24 +2371,40 @@ const AiAssistant=(()=>{
         elimList = elimList.filter(x => x !== '便盆椅');
       }
     }
-    // 嚴防留置導尿管臆測：若評估表排尿方式為尿布/尿褲/自解/自行如廁，且「管路情況」或表格未勾選導尿管，必須剔除「留置導尿管」
-    if (elimList.includes('留置導尿管') && contextText) {
+    // 嚴防留置導尿管臆測：若評估表排尿方式為尿布/尿褲/自解/自行如廁，且「管路情況／管路概況」或表格未記載導尿管，才剔除「留置導尿管」；同時相容「存導尿管」與「管路概況」表格
+    if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
-      const hasCatheterChecked = checkedBox('(?:導尿管|留置導尿管|尿管|Foley)').test(contextText);
+      const hasCatheterChecked = checkedBox('(?:導尿管|留置導尿管|存導尿管|尿管|Foley)').test(contextText);
       const tubeFieldMatch = contextText.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r,，。;；]+)/);
       const explicitTubeField = tubeFieldMatch ? tubeFieldMatch[1].trim() : '';
-      const hasCatheterInTubeField = /尿管|導尿管|Foley/i.test(explicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)/.test(explicitTubeField);
-      const hasCatheterInUrination = /排尿方式\s*[:：]?\s*(?:留置導尿管|導尿管|尿管|集尿袋)/i.test(contextText);
+      const tubeSectionMatch = contextText.match(/管路概況\s*[:：]?([\s\S]{0,220}?)(?:約束情況|傷口情形|跌倒紀錄|疾病史|生命徵象|$)/);
+      const tubeSection = tubeSectionMatch ? tubeSectionMatch[1] : '';
+      const hasCatheterInTubeField = (/尿管|導尿管|Foley/i.test(explicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)/.test(explicitTubeField)) ||
+        (/導尿管|Foley/i.test(tubeSection) && !/拔除|已移除|無(?:留置)?(?:尿管|導尿管)/.test(tubeSection));
+      const hasCatheterInUrination = /排尿方式\s*[:：]?\s*(?:存|留置|使用|插)?(?:導尿管|尿管|集尿袋|Foley)/i.test(contextText);
       const hasExplicitNoCatheter = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(contextText) ||
         (checkedBox('無').test(contextText) && /管路/.test(contextText)) ||
         /無(?:留置)?(?:導尿管|尿管)|未留置(?:導尿管|尿管)|拔除(?:導尿管|尿管)|未放尿管/.test(compactCtx) ||
         /排尿方式\s*[:：]?\s*(?:尿布|尿褲|自行如廁|正常|自解|尿壺)/.test(contextText);
 
       const isRealCatheter = (hasCatheterChecked || hasCatheterInTubeField || hasCatheterInUrination) ||
-        (!hasExplicitNoCatheter && /留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管/.test(compactCtx));
+        (!hasExplicitNoCatheter && /存導尿管|留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管|導尿管[^\n]{0,12}(?:矽管|更換|留置)/.test(compactCtx));
 
-      if (!isRealCatheter) {
+      if (elimList.includes('留置導尿管') && !isRealCatheter) {
         elimList = elimList.filter(x => x !== '留置導尿管');
+      } else if (!elimList.includes('留置導尿管') && isRealCatheter && !/拔除(?:導尿管|尿管)|無(?:留置)?(?:導尿管|尿管)/.test(compactCtx)) {
+        // 若原文（如管路概況或排尿方式：存導尿管）已明確記載導尿管但 AI 漏填，自動補回
+        elimList.unshift('留置導尿管');
+      }
+
+      // 嚴防尿壺臆測：原文未明確出現尿壺／尿瓶／urinal 或為未勾選方框時，不得臆測填入「尿壺」
+      if (elimList.includes('尿壺')) {
+        const hasNoUrinal = /無(?:使用)?(?:尿壺|尿瓶)|不使用(?:尿壺|尿瓶)/.test(compactCtx);
+        const hasUncheckedUrinal = uncheckedBox('(?:尿壺|尿瓶)').test(contextText) && !checkedBox('(?:尿壺|尿瓶)').test(contextText);
+        const hasExplicitUrinal = /尿壺|尿瓶|urinal/i.test(contextText);
+        if (hasNoUrinal || hasUncheckedUrinal || !hasExplicitUrinal) {
+          elimList = elimList.filter(x => x !== '尿壺');
+        }
       }
     }
 
@@ -2693,7 +2712,8 @@ const AiAssistant=(()=>{
    - 排泄照護（可選值：自行如廁、尿布、尿褲、留置導尿管、便盆椅、尿壺、腸造口照護；若有資料支持尿布或尿褲時兩者一併產出）。【嚴格區分與防臆測】：
      1. 便盆椅：評估表印刷「□便盆椅 / [ ]便盆椅」但未勾選者，或個案為自行如廁、包尿布而未明確使用便盆椅者，絕不可填入「便盆椅」（輔具與排泄兩處皆不可填）！
      2. 若評估表「造廔口管：部位」未打勾且部位留白，或「大便」記載為正常排便/軟便劑者，絕不可填「腸造口照護」！胃造口（PEG）為進食灌食管路，絕非排泄造口！
-     3. 若評估表「排尿方式」為尿布或自行如廁且「尿管」未打勾，絕不可填「留置導尿管」！
+     3. 留置導尿管：若病摘「管路概況／管路情況」載有導尿管（如矽管、更換），或評估表「排尿方式」為「存導尿管／留置導尿管」，務必填入「留置導尿管」；反之若「排尿方式」為尿布或自行如廁且無尿管記載，絕不可填「留置導尿管」！
+     4. 尿壺：原文未明確記載「尿壺／尿瓶」者，絕不可自行臆測填入「尿壺」（尤其女性或已留置導尿管者）！
     - 聽力與視力（聽力可選值：正常、輕度重聽、重聽、需戴助聽器、需大聲說話、嚴重重聽、全聾、其他。視力可選值：正常、需戴眼鏡、弱視、單眼失明、全盲、白內障、青光眼、視力模糊退化、其他）。【嚴格防臆測與量表未勾選題目絕對排除】：
       1. 【長佳護理之家《定期健康評估表》標準格局（六、知覺溝通能力）】：若表格記載「視力 無障礙」，視力【必須填「正常」】！若表格記載「聽力 正常」，聽力【必須填「正常」】！後續「部位」、「問題」、「輔具」、「影響日常生活」留空代表完全正常，【絕不可誤判為有白內障、青光眼或需配戴眼鏡/助聽器】！
       2. 白內障、青光眼：長照評估表（如《周全性老人評估表》）中常印有題目選項「3-1. 是否影響日常活動? 否 ... 3-3. 問題 □白內障 □青光眼 □老花眼 □近視」。未打勾的印刷選項絕非個案疾病！若 3-1 記載為「否」或評估表記載「視力無障礙」、「矯正後視力狀況正常」，【絕對嚴禁填入白內障或青光眼】，視力必須填「正常」！
