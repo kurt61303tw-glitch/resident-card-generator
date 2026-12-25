@@ -224,6 +224,7 @@ const AiAssistant=(()=>{
     else if (/智能障礙|心智障礙|腦性麻痺|脊髓損傷|思覺失調/i.test(name)) score = 100;
     else if (/洗腎|血液透析|腹膜透析|尿毒症|esrd\b|慢性腎衰竭|慢性腎臟病|ckd\b/i.test(name)) score = 96;
     else if (/惡性腫瘤|癌症|癌|cancer|carcinoma|malignan/i.test(name)) score = 95;
+    else if (/腦膜炎|腦炎|敗血症|meningitis|encephalitis|sepsis/i.test(name)) score = 94;
     else if (/吸入性肺炎|呼吸衰竭|肺炎|pneumonia/i.test(name)) score = 92;
     else if (/骨折|fracture/i.test(name)) score = 90;
     else if (/壓瘡|褥瘡|壓傷|decubitus/i.test(name)) score = 88;
@@ -1037,7 +1038,7 @@ const AiAssistant=(()=>{
     let finalData=localData;
     const cloudAttachments=[...imageFiles,...pdfFiles];
     if(key){
-      const cloudDeadline=Date.now()+45000;
+      const cloudDeadline=Date.now()+90000;
       progress(true,40,'本機文字比對已完成；正在調用 Gemini 雲端模型…');
       try{
         // 動態獲取或優先調用最新模型（不執行易逾時之假請求探測）
@@ -1263,23 +1264,34 @@ const AiAssistant=(()=>{
     const adlWalk=adlWalkMatch?parseInt(adlWalkMatch[1],10):null;
 
     // 1. 主要疾病解析（全面檔案分析：主診斷、次診斷、出院診斷優先提取，過濾系統分類詞與表單標籤）
+    const normalizeHalfWidth = s => String(s || '').replace(/[\uff01-\uff5e]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+    const isDiseaseTableHeaderNoise = raw => {
+      const hw = normalizeHalfWidth(raw).trim();
+      if (!hw) return true;
+      if (/^(?:dx|診斷\s*dx|dx\s*科別|科別|日期|門診記錄|住院記錄|醫療類型|住院原因|疾病診斷|檢查結果|評估表名稱|主診斷|次診斷|疾病史|其他疾病|癌症|無|不知道|是|否|未載明|部位|其他|生命徵象|家族病史|手術史|身高|體重|收縮壓|舒張壓|脈搏|體溫|五樓|床位|開案日|生日|男性|女性|姓名|勾選|摘要|評估|正常)$/i.test(hw)) return true;
+      if (/(?:^|\s)dx(?:\s|$)/i.test(hw) || /科別|日期|門診記錄|住院記錄|醫療類型|住院原因|檢查結果|評估表名稱/.test(hw)) return true;
+      return false;
+    };
     let foundDiseases = [];
     const diagRegex = /(?:主\s*診\s*斷|次\s*診\s*斷|出\s*院\s*診\s*斷|臨\s*床\s*診\s*斷|出\s*院\s*主\s*要\s*診\s*斷|診\s*斷|過\s*去\s*病\s*史|既\s*往\s*病\s*史|主要疾病|病名|(?<!家族|個人|疾病|此|無)病\s*史(?!\s*(?:摘要|勾選|調查|評估))|Discharge\s*(?:Diagnos(?:is|es)|Dx)|Final\s*(?:Diagnos(?:is|es)|Dx)|Primary\s*Diagnos(?:is|es)|Admission\s*Diagnos(?:is|es)|Past\s*(?:Medical\s*)?History|Underlying(?:\s*Diseases?)?|Diagnosis|Impression|Dx|PMH)\s*[:：]?\s*([^\n\r]*)/gi;
     let dMatch;
     while ((dMatch = diagRegex.exec(text)) !== null) {
       let chunk = dMatch[1].trim();
-      // 切斷同一行中後續出現的表單標籤（例如 "次診斷 家族病史 手術史 指定醫療院所"）
-      chunk = chunk.replace(/(?:次\s*診\s*斷|主\s*診\s*斷|家族病史|手術史|指定醫療院所|主治醫院|急診醫院|診\s*所|藥物使用|生命徵象|身\s*高|體\s*重|收縮壓|舒張壓|脈\s*搏|呼\s*吸|體\s*溫)[\s\S]*/i, '').trim();
+      // 若該行是表單表頭（例如門診記錄的「診斷ＤＸ 科別 日期」），整行略過避免誤判為疾病
+      if (isDiseaseTableHeaderNoise(chunk)) continue;
+      // 切斷同一行中後續出現的表單標籤（例如 "次診斷 家族病史 手術史 指定醫療院所" 或 "科別 日期"）
+      chunk = chunk.replace(/(?:次\s*診\s*斷|主\s*診\s*斷|家族病史|手術史|指定醫療院所|主治醫院|急診醫院|診\s*所|科\s*別|日\s*期|門診記錄|住院記錄|營養治療|藥物使用|生命徵象|身\s*高|體\s*重|收縮壓|舒張壓|脈\s*搏|呼\s*吸|體\s*溫)[\s\S]*/i, '').trim();
       if (!chunk || chunk.length <= 1) continue;
+      if (isDiseaseTableHeaderNoise(chunk)) continue;
       // 排除整行全為空白方格勾選項或純摘要敘述
       if (/^[\[\s\]□○✓✔■☑\d、,，-]*$/.test(chunk)) continue;
-      const cleanedChunk = chunk.replace(/(?:其他疾病|骨骼系統疾病|神經系統疾病|心血管系統疾病|心臟血管疾病|呼吸系統疾病|消化系統疾病|內分泌代謝疾病|泌尿系統疾病)[-－:]?/g, '');
+      const cleanedChunk = chunk.replace(/(?:癌症|惡性腫瘤|其他疾病|骨骼系統疾病|神經系統疾病|心血管系統疾病|心臟血管疾病|呼吸系統疾病|消化系統疾病|內分泌代謝疾病|泌尿系統疾病)[-－:：]/g, '');
       const parts = cleanedChunk.split(/(?:[、,，;；]|\s+(?=\d+[.、\s]|\([0-9ivx一二三四]+\)))/)
         .map(x => x.replace(/^\s*(?:\d+[.、\s]+|\([0-9ivx一二三四]+\)\s*)/, '').replace(/[。.]+$/, '').trim())
         .filter(x => x.length >= 2 && x.length <= 30 &&
-          !/^(?:無|不知道|是|否|未載明|部位|其他|生命徵象|家族病史|手術史|身高|體重|收縮壓|舒張壓|脈搏|體溫|五樓|床位|開案日|生日|男性|女性|姓名|勾選|摘要|評估|正常)$/.test(x) &&
-          !/^\(?\s*(?:Discharge\s*|Final\s*|Primary\s*|Secondary\s*|Admission\s*)?Diagnos(?:is|es)?\s*\)?[:：]?$/i.test(x) &&
-          !/^\(?\s*[a-zA-Z\s]{3,30}\s*\)?[:：]?$/.test(x) &&
+          !isDiseaseTableHeaderNoise(x) &&
+          !/^\(?\s*(?:Discharge\s*|Final\s*|Primary\s*|Secondary\s*|Admission\s*)?Diagnos(?:is|es)?\s*\)?[:：]?$/i.test(normalizeHalfWidth(x)) &&
+          !/^\(?\s*[a-zA-Z\s]{3,30}\s*\)?[:：]?$/.test(normalizeHalfWidth(x)) &&
           !/(?:否認|未患|無病史|意識清楚|無法|拒絕|勾選|摘要|未勾選)/.test(x) &&
           !uncheckedBox('.*').test(x) &&
           !x.includes('手術史') && !x.includes('生命徵象') && !x.includes('mmHg') && !x.includes('kg') && !x.startsWith('/'));
@@ -1287,6 +1299,21 @@ const AiAssistant=(()=>{
     }
     // 全文重大疾病庫深度檢索（雙引擎離線多元擴充，排除白內障/青光眼等感官項目，且絕不可命中未勾選方框與功能性題目）
     const diseaseLibrary = [
+      { name: '鼻咽癌', regex: /鼻咽癌|\bNPC\b/i },
+      { name: '淋巴癌', regex: /淋巴癌|淋巴瘤|Lymphoma/i },
+      { name: '李斯特菌腦膜炎', regex: /李斯特菌腦膜炎/i },
+      { name: '腦膜炎', regex: /腦膜炎|Meningitis/i },
+      { name: '肺癌', regex: /肺癌|Lung\s*cancer/i },
+      { name: '乳癌', regex: /乳癌|Breast\s*cancer/i },
+      { name: '大腸癌', regex: /大腸癌|結腸癌|直腸癌|Colon\s*cancer|Colorectal\s*cancer/i },
+      { name: '肝癌', regex: /肝癌|肝細胞癌|\bHCC\b|Liver\s*cancer/i },
+      { name: '胃癌', regex: /胃癌|Gastric\s*cancer/i },
+      { name: '攝護腺癌', regex: /攝護腺癌|前列腺癌|Prostate\s*cancer/i },
+      { name: '口腔癌', regex: /口腔癌|Oral\s*cancer/i },
+      { name: '食道癌', regex: /食道癌|Esophageal\s*cancer/i },
+      { name: '胰臟癌', regex: /胰臟癌|Pancreatic\s*cancer/i },
+      { name: '膀胱癌', regex: /膀胱癌|Bladder\s*cancer/i },
+      { name: '白血病', regex: /白血病|血癌|Leukemia/i },
       { name: '腦中風', regex: /腦中風|中風|CVA\b|腦梗塞|腦出血|腦梗死|偏癱|半身不遂|Stroke/i },
       { name: '高血壓', regex: /高血壓|\bHTN\b|Hypertension/i },
       { name: '糖尿病', regex: /糖尿病|\bDM\b|Type 2 DM|\bT2DM\b|Diabetes/i },
@@ -2674,9 +2701,9 @@ const AiAssistant=(()=>{
     const models=Array.isArray(candidateModels)&&candidateModels.length?candidateModels:['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'];
     let lastErr=null;
     const isMultimodal=Boolean(parts&&parts.length>0);
-    // 多頁 PDF / 圖像多模態辨識給予充裕處理時間（最多 36 秒），純文字則 15 秒
-    const requestTimeout=isMultimodal?36000:15000;
-    const candidateLimit=Math.min(models.length,3);
+    // 多頁 PDF / 圖像多模態辨識給予充裕處理時間（最多 40 秒），純文字則 18 秒；允許順延最多 8 顆備援模型
+    const requestTimeout=isMultimodal?40000:18000;
+    const candidateLimit=Math.min(models.length,8);
 
     for(let idx=0;idx<candidateLimit;idx++){
       const model=models[idx];
@@ -2720,12 +2747,21 @@ const AiAssistant=(()=>{
           continue;
         }
 
-        let out=(await r.json()).candidates?.[0]?.content?.parts?.[0]?.text;
-        if(out && typeof window.showAiModelUsedNotice==='function'){ window.showAiModelUsedNotice(model); }
+        const respJson=await r.json();
+        const respParts=respJson.candidates?.[0]?.content?.parts||[];
+        let out=respParts
+          .filter(part=>typeof part?.text==='string'&&!part.thought)
+          .map(part=>part.text)
+          .join('\n')
+          .trim();
         assertActive(abortSignal,overallDeadline);
         if(!out)throw Error(`模型 ${model} 未回傳內容`);
-        const parsed=JSON.parse(out);
+        const cleanedOut=out.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/i,'').trim();
+        const jsonMatch=cleanedOut.match(/\{[\s\S]*\}/);
+        if(!jsonMatch)throw Error(`模型 ${model} 回傳內容不包含有效 JSON`);
+        const parsed=JSON.parse(jsonMatch[0]);
         parsed._usedModel=model;
+        if(typeof window.showAiModelUsedNotice==='function'){ window.showAiModelUsedNotice(model); }
         return parsed;
       }catch(err){
         clearTimeout(timer);
