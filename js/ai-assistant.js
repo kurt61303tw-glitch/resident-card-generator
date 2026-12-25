@@ -84,8 +84,9 @@ const AiAssistant=(()=>{
   const labels={nameZh:'中文姓名',nameSecondary:'第二語言姓名',gender:'性別',medicalHistory:'主要疾病',consciousness:'外表意識',hearing:'聽力狀態',vision:'視力狀態',dietTexture:'飲食形態',dietAssistance:'進食協助',transferAbility:'移位能力',aids:'使用輔具',elimination:'排泄方式',precautions:'重要注意事項'};
   const allowed={consciousness:['清醒','混亂','譫妄','嗜睡','木僵','昏迷','半昏迷','植物人','其他'],hearing:['正常','輕度重聽','重聽','需戴助聽器','需大聲說話','需大聲面對面說話','嚴重重聽','全聾','其他'],vision:['正常','視力模糊退化','需戴眼鏡','白內障','青光眼','弱視','單眼失明','全盲','其他'],dietTexture:['正常餐','剪菜飯','攪菜粥','軟質飲食','碎食飲食','流質飲食','低鹽飲食','糖尿病低糖餐','限制水分','其他'],dietAssistance:['可自行進食','需部分協助進食','需完全協助餵食','鼻胃管灌食','胃造口灌食','其他'],transferAbility:['可自行走動','需扶持','需協助上下床','需2人協助','完全臥床','絕對臥床','其他','待確認'],aids:['輪椅','助行器','單拐','四腳拐','拐杖','氣墊床','移位機','便盆椅','無使用輔具'],elimination:['自行如廁','尿布','尿褲','留置導尿管','便盆椅','尿壺','腸造口照護'],precautions:['小心跌倒','翻身擺位','拍背排痰','蒸氣吸入','血糖監測','拒藥傾向','藏藥行為','安寧療護','嗆咳風險','左手禁治療','右手禁治療','壓傷高風險','防自拔管路','補充水分','限制水分','傷口照護','情緒關懷','約束安全']};
   const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
-  const checkedBox=(term)=>new RegExp('(?:(?:\\[|\\(|【|〔)?\\s*[✓✔■☑●◆vVxX+＋打勾]\\s*(?:\\]|\\)|】|〕)?|[✓✔■☑●◆])\\s*(?:' + term + ')', 'i');
-  const uncheckedBox=(term)=>new RegExp('(?:(?:\\[|\\(|【|〔)\\s*(?:\\]|\\)|】|〕)|□|○|◇|△|▫|▢)\\s*(?:' + term + ')', 'i');
+  const safeRegExp=(pattern,flags='i')=>{try{return new RegExp(pattern,flags);}catch(e){console.warn('安全略過無效正則：',pattern,e);return {test:()=>false};}};
+  const checkedBox=(term)=>safeRegExp('(?:(?:\\[|\\(|【|〔)?\\s*[✓✔■☑●◆vVxX+＋打勾]\\s*(?:\\]|\\)|】|〕)?|[✓✔■☑●◆])\\s*(?:' + term + ')', 'i');
+  const uncheckedBox=(term)=>safeRegExp('(?:(?:\\[|\\(|【|〔)\\s*(?:\\]|\\)|】|〕)|□|○|◇|△|▫|▢)\\s*(?:' + term + ')', 'i');
   const isPlausibleNameTransliteration=value=>{
     const candidate=String(value||'').trim();
     if(candidate.length<2||candidate.length>64||/[\u4e00-\u9fff]/.test(candidate))return false;
@@ -1124,6 +1125,10 @@ const AiAssistant=(()=>{
     const hasValue=value=>Array.isArray(value)?value.length>0:typeof value==='string'?Boolean(value.trim()&&value!=='個案姓名待確認'&&value!=='主要診斷待確認'):value!==null&&value!==undefined&&Boolean(value);
     const appliedFields=Object.keys(labels).filter(k=>hasValue(finalData[k])).map(k=>labels[k]);
     review(appliedFields,autoNotes,[...new Set(issues)],Boolean(photo),hasRealPhoto,manualPreservedNotes,analysisStatus);
+    }catch(fatalErr){
+      console.error('AI 分析過程發生未預期錯誤：', fatalErr);
+      progress(false);
+      review([], [], [`分析過程發生未預期錯誤：${fatalErr?.message || String(fatalErr || '未知錯誤')}，請重新嘗試或提供檔案檢查。`], false, false, [], 'cloud-fallback');
     }finally{
       window._isFreshCase = false;
       if(activeAnalysisAbort===runAbort)activeAnalysisAbort=null;
@@ -1966,12 +1971,13 @@ const AiAssistant=(()=>{
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
       filteredMeds = filteredMeds.filter(m => {
+        const escM = escapeRegExp(m);
         // 如果在原文中是未打勾方框，且未明確打勾，則剔除
-        if (uncheckedBox(m).test(contextText) && !checkedBox(m).test(contextText)) return false;
+        if (uncheckedBox(escM).test(contextText) && !checkedBox(escM).test(contextText)) return false;
         // 如果原文題目為否或無此病史（如 "是否有癲癇? 否"、"癲癇：無"）
-        if (new RegExp(`(?:\\d+-\\d+[.]?|是否有|有無|問題)[^?？\\n]*?${m}[?？\\s]*(?:否|無)`).test(compactCtx)) return false;
-        if (new RegExp(`(?:無|未患|否認有|否認|無特殊)[^。;；,，、\\n]{0,35}?${m}`).test(compactCtx)) return false;
-        if (new RegExp(`${m}\\s*[:：=]?\\s*(?:否|無|正常|未患|無此病史)`).test(compactCtx)) return false;
+        if (safeRegExp(`(?:\\d+-\\d+[.]?|是否有|有無|問題)[^?？\\n]*?${escM}[?？\\s]*(?:否|無)`, '').test(compactCtx)) return false;
+        if (safeRegExp(`(?:無|未患|否認有|否認|無特殊)[^。;；,，、\\n]{0,35}?${escM}`, '').test(compactCtx)) return false;
+        if (safeRegExp(`${escM}\\s*[:：=]?\\s*(?:否|無|正常|未患|無此病史)`, '').test(compactCtx)) return false;
         return true;
       });
     }
@@ -2011,7 +2017,8 @@ const AiAssistant=(()=>{
       const compactCtx = contextText.replace(/\s+/g, '');
       const hasNormalCons = /意識(?:狀態)?\s*[:：\s]*(?:清醒|警醒|正常|清晰|清楚)/.test(compactCtx) ||
         /GCS\s*(?:總分)?\s*[:：=]?\s*(?:15|14|13)\b/.test(contextText);
-      const isUncheckedInText = uncheckedBox(cVal).test(contextText) && !checkedBox(cVal).test(contextText);
+      const escCVal = escapeRegExp(cVal);
+      const isUncheckedInText = uncheckedBox(escCVal).test(contextText) && !checkedBox(escCVal).test(contextText);
       if (hasNormalCons || isUncheckedInText) {
         cVal = '清醒';
       }
