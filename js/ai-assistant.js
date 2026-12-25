@@ -397,9 +397,15 @@ const AiAssistant=(()=>{
   }
   function setAnalysisRunning(running){
     analysisRunning=running;
-    const runButton=$('btn-run-ai-analysis'),cancelButton=$('btn-cancel-ai-modal');
+    const runButton=$('btn-run-ai-analysis'),cancelButton=$('btn-cancel-ai-modal'),minButton=$('btn-minimize-ai-modal');
     if(runButton){runButton.disabled=running;runButton.setAttribute('aria-busy',String(running));}
-    if(cancelButton)cancelButton.textContent=running?'停止並保留本機結果':'取消';
+    if(cancelButton){
+      cancelButton.style.display=running?'inline-flex':'none';
+      cancelButton.textContent='⛔ 取消本次分析';
+    }
+    if(minButton){
+      minButton.textContent=running?'關閉視窗（背景繼續分析）':'關閉視窗';
+    }
   }
   function stopOrCloseAnalysis(){
     if(!analysisRunning)return closeModal();
@@ -410,8 +416,9 @@ const AiAssistant=(()=>{
   }
   function bind(){
     $('btn-open-ai-modal')?.addEventListener('click',openModal);
-    // 只有明確點擊「取消／停止」按鈕才會中止分析；點擊右上角 ×、按 Esc 或點擊視窗外僅關閉彈窗，不影響背景分析
+    // 只有明確點擊「⛔ 取消本次分析」按鈕才會中止分析；點右上角 ×、點底部「關閉視窗」、按 Esc 或點視窗外都只關閉彈窗，背景繼續分析
     $('btn-close-ai-modal')?.addEventListener('click',closeModal);
+    $('btn-minimize-ai-modal')?.addEventListener('click',closeModal);
     $('btn-cancel-ai-modal')?.addEventListener('click',stopOrCloseAnalysis);
     $('ai-assistant-modal')?.addEventListener('click',event=>{
       if(event.target===$('ai-assistant-modal')) closeModal();
