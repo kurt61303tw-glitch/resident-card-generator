@@ -184,7 +184,7 @@ const DocxExporter = {
       cleanMedTrans = [defaultTrans];
     }
     if (isMultiLang && cleanMedTrans.length > 0) {
-      const transText = cleanMedTrans.join(', ');
+      const transText = cleanMedTrans.join('、');
       const docxTransSize = Math.round(25 * s);
       medRuns.push(
         new TextRun({

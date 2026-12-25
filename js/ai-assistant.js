@@ -1311,9 +1311,18 @@ const AiAssistant=(()=>{
       if (isDiseaseTableHeaderNoise(chunk)) continue;
       // 排除整行全為空白方格勾選項或純摘要敘述
       if (/^[\[\s\]□○✓✔■☑\d、,，-]*$/.test(chunk)) continue;
-      const cleanedChunk = chunk.replace(/(?:癌症|惡性腫瘤|其他疾病|骨骼系統疾病|神經系統疾病|心血管系統疾病|心臟血管疾病|呼吸系統疾病|消化系統疾病|內分泌代謝疾病|泌尿系統疾病)[-－:：]/g, '');
-      const parts = cleanedChunk.split(/(?:[、,，;；]|\s+(?=\d+[.、\s]|\([0-9ivx一二三四]+\)))/)
-        .map(x => x.replace(/^\s*(?:\d+[.、\s]+|\([0-9ivx一二三四]+\)\s*)/, '').replace(/[。.]+$/, '').trim())
+      // 先移除英文補充括號（如 (Type 2 diabetes mellitus, DM)、(Heart failure...)），避免逗號或數字把括號切斷成殘字
+      const withoutEngParens = chunk
+        .replace(/\(\s*[A-Za-z0-9][^()]{0,80}\)/g, '')
+        .replace(/（\s*[A-Za-z0-9][^（）]{0,80}）/g, '');
+      const cleanedChunk = withoutEngParens.replace(/(?:癌症|惡性腫瘤|其他疾病|糖尿病|心臟病|肺結核|腎臟疾病|精神科疾病|血液疾病(?:\([^)]*\)|（[^）]*）)?|泌尿道疾病|骨骼系統疾病|神經系統疾病|心血管系統疾病|心臟血管疾病|呼吸系統疾病|消化系統疾病|內分泌代謝疾病|泌尿系統疾病)[-－:：]/g, '');
+      const parts = cleanedChunk.split(/(?:[、,，;；]|\s+(?=\d+[.、]|\([0-9ivx一二三四]+\)))/)
+        .map(x => x
+          .replace(/^\s*(?:\d+[.、\s]+|\([0-9ivx一二三四]+\)\s*)/, '')
+          .replace(/[（(][^）)]*$/, '')
+          .replace(/^[^（(]*[）)]/, '')
+          .replace(/[。.]+$/, '')
+          .trim())
         .filter(x => x.length >= 2 && x.length <= 30 &&
           !isDiseaseTableHeaderNoise(x) &&
           !/^\(?\s*(?:Discharge\s*|Final\s*|Primary\s*|Secondary\s*|Admission\s*)?Diagnos(?:is|es)?\s*\)?[:：]?$/i.test(normalizeHalfWidth(x)) &&

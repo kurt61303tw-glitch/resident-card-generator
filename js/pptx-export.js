@@ -192,7 +192,7 @@ const PptxExporter = {
     const medZh = medZhList.length ? medZhList.join('、') : '無特殊病史';
     let medTrans = '';
     if (isMultiLang) {
-      medTrans = medTransList.join(', ') || (medZhList.length === 0
+      medTrans = medTransList.join('、') || (medZhList.length === 0
         ? (TranslationEngine.lookup('medicalHistory', '無特殊病史') ||
            (TranslationEngine.currentLang === 'en' ? 'No special medical history' : 'Không có tiền sử bệnh đặc biệt'))
         : '');
@@ -378,15 +378,15 @@ const PptxExporter = {
 
       if (splitIdx >= elimData.itemsZh.length) {
         elimZh = [elimData.itemsZh.join('、')];
-        elimTrans = [elimData.itemsTrans.filter(Boolean).join(', ')];
+        elimTrans = [elimData.itemsTrans.filter(Boolean).join('、')];
       } else {
         elimZh = [
           elimData.itemsZh.slice(0, splitIdx).join('、') + '、',
           '__NO_BULLET__' + elimData.itemsZh.slice(splitIdx).join('、')
         ];
         elimTrans = [
-          elimData.itemsTrans.slice(0, splitIdx).filter(Boolean).join(', ') + ', ',
-          '__NO_BULLET__' + elimData.itemsTrans.slice(splitIdx).filter(Boolean).join(', ')
+          elimData.itemsTrans.slice(0, splitIdx).filter(Boolean).join('、') + '、',
+          '__NO_BULLET__' + elimData.itemsTrans.slice(splitIdx).filter(Boolean).join('、')
         ];
       }
     }

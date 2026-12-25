@@ -1688,7 +1688,7 @@ function buildHeaderMedHtml(medZhList, medTransList, isMultiLang) {
         (TranslationEngine.currentLang === 'en' ? 'No special medical history' : 'Không có tiền sử bệnh đặc biệt');
       cleanTransList = [defaultTrans];
     }
-    transText = cleanTransList.join(', ');
+    transText = cleanTransList.join('、');
   }
 
   // 疾病外語字體預設 32 號字（32px）
@@ -1982,7 +1982,7 @@ function renderCardPreview() {
     elimTrans = transLines.map((grp, idx) => {
       const isLastLine = (idx === transLines.length - 1);
       const cleanGrp = grp.filter(Boolean);
-      const lineStr = cleanGrp.join(', ') + (isLastLine ? '' : ', ');
+      const lineStr = cleanGrp.join('、') + (isLastLine ? '' : '、');
       return (idx === 0) ? lineStr : ('__NO_BULLET__' + lineStr);
     });
   }

@@ -240,7 +240,7 @@ const TranslationEngine = {
       const transAids = aids
         .map(a => this.lookup('aids', a))
         .filter(t => t && !/[\u4e00-\u9fa5]/.test(t))
-        .join(', ');
+        .join('、');
       if (transAids) {
         transParts.push(transAids);
       }
@@ -260,7 +260,7 @@ const TranslationEngine = {
       zh: zhParts.join('、'),
       itemsZh: zhParts,
       itemsTrans: transParts,
-      trans: transParts.join(', ')
+      trans: transParts.join('、')
     };
   },
 
@@ -377,11 +377,11 @@ const TranslationEngine = {
       if (hasDiaper && hasPants) {
         const others = combined.filter(i => i !== '使用尿布' && i !== '使用尿褲');
         const zhMerged = '使用尿布、尿褲';
-        let transMerged = 'Dùng tã giấy, quần tã';
-        if (this.currentLang === 'en') transMerged = 'Adult Diapers, Pull-up Pants';
-        else if (this.currentLang === 'id') transMerged = 'Pakai popok, popok celana';
-        else if (this.currentLang === 'fil') transMerged = 'Gumagamit ng lampin, pull-up diaper';
-        else if (this.currentLang === 'th') transMerged = 'ใช้ผ้าอ้อมผู้ใหญ่, กางเกงผ้าอ้อม';
+        let transMerged = 'Dùng tã giấy、quần tã';
+        if (this.currentLang === 'en') transMerged = 'Adult Diapers、Pull-up Pants';
+        else if (this.currentLang === 'id') transMerged = 'Pakai popok、popok celana';
+        else if (this.currentLang === 'fil') transMerged = 'Gumagamit ng lampin、pull-up diaper';
+        else if (this.currentLang === 'th') transMerged = 'ใช้ผ้าอ้อมผู้ใหญ่、กางเกงผ้าอ้อม';
 
         const otherTrans = others.map(i => this.lookup(category, i)).filter(t => t && !/[\u4e00-\u9fa5]/.test(t));
         const finalZhItems = [zhMerged, ...others];
@@ -389,7 +389,7 @@ const TranslationEngine = {
 
         return {
           zh: finalZhItems.join('、'),
-          trans: finalTransItems.join(', '),
+          trans: finalTransItems.join('、'),
           itemsZh: finalZhItems,
           itemsTrans: finalTransItems
         };
@@ -403,7 +403,7 @@ const TranslationEngine = {
 
     return {
       zh: zhText,
-      trans: transItems.join(', '),
+      trans: transItems.join('、'),
       itemsZh: combined,
       itemsTrans: transItems
     };
