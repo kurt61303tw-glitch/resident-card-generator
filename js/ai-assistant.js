@@ -93,6 +93,30 @@ const AiAssistant=(()=>{
     if(/tình\s*trạng|lấp\s*lửng|không\s*rõ|chưa\s*rõ|not\s*(provided|available|known)|unknown|status|待確認|未提供/i.test(candidate))return false;
     return candidate.replace(/[\p{L}\p{M}'’\-.,\s]/gu,'').length===0&&/\p{L}/u.test(candidate);
   };
+  // 精簡含開刀／術後之病名（例如「10年前大腸癌第三期術後」→「大腸癌術後」、「10年前膽囊切除手術」→「膽囊切除術後」），
+  // 若原文有明確記載手術／術後但 AI 只回傳「大腸癌」，則自動補回「術後」字樣。
+  function formatConciseSurgicalDisease(rawName, contextText = '') {
+    let s = String(rawName || '').trim();
+    if (!s) return s;
+    // 1. 去除冗長「X年前」「患側」「(不明側)」並將「切除手術」統一簡潔呈現為「切除術後」
+    if (/術後|切除手術|開刀/.test(s)) {
+      s = s.replace(/^\d+\s*年前(?:曾接受|曾行|曾)?/g, '').trim();
+      s = s.replace(/^患側/, '').trim();
+      s = s.replace(/[（(]\s*(?:不明側|不詳|側別不明)\s*[）)]/g, '').trim();
+      s = s.replace(/第[一二三四1-4][A-Ca-c]?期\s*(?=術後)/g, '').trim();
+      if (/切除手術$/.test(s)) s = s.replace(/切除手術$/, '切除術後');
+    }
+    // 2. 若僅為純病名（如「大腸癌」）但原文明確記載「大腸癌...術後／切除手術」，自動升級為「大腸癌術後」
+    if (contextText && !/術後|手術/.test(s) && s.length >= 2 && s.length <= 10) {
+      const compactCtx = contextText.replace(/[\s\u3000]+/g, '');
+      const escS = escapeRegExp(s);
+      if (safeRegExp(`${escS}(?:第[一二三四1-4][A-Ca-c]?期)?(?:[^、,，;；。\\n]{0,6})?(?:術後|切除手術|手術後|s\\/p)`, 'i').test(compactCtx)) {
+        s = `${s}術後`;
+      }
+    }
+    return s;
+  }
+
   // 解析「管路概況」表格逐列狀態：精準區分「更換／留置（使用中）」與「移除／拔除（已拔管）」
   function inspectTubeOverviewStatus(rawText, tubeRegex) {
     if (!rawText) return { active: false, removed: false };
@@ -2003,7 +2027,7 @@ const AiAssistant=(()=>{
     if (typeof rawMeds === 'string') {
       rawMeds = rawMeds.split(/[,，、;\n\r]+/).map(x => x.trim()).filter(Boolean);
     }
-    const sourceMeds=Array.isArray(rawMeds)?rawMeds.map(x=>String(x).trim()).filter(x=>x.length>=2&&x.length<=30 && !/[:：]$/.test(x) && !/^(?:白內障|青光眼)$/.test(x) && !/(?:mmHg|kg|體重|收縮壓|舒張壓|脈搏|呼吸|體溫|體位量測|護理評估|護理計畫|社工計畫|目前用藥|管路概況|門診記錄|住院記錄|營養治療|生化檢查|定期健康評估)/.test(x)):[];
+    const sourceMeds=Array.isArray(rawMeds)?rawMeds.map(x=>formatConciseSurgicalDisease(String(x).trim(), contextText)).filter(x=>x.length>=2&&x.length<=30 && !/[:：]$/.test(x) && !/^(?:白內障|青光眼)$/.test(x) && !/(?:mmHg|kg|體重|收縮壓|舒張壓|脈搏|呼吸|體溫|體位量測|護理評估|護理計畫|社工計畫|目前用藥|管路概況|門診記錄|住院記錄|營養治療|生化檢查|定期健康評估)/.test(x)):[];
     let filteredMeds = sourceMeds;
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
@@ -2749,6 +2773,7 @@ const AiAssistant=(()=>{
      0. 【條件式精簡與防截斷原則】：
         - 若挑出的主要疾病中文總字數 <= 16 字、無長括號／分期且預估外語翻譯 <= 55 字元，請完整保留原病名（如「左側股骨頸骨折、糖尿病」），不刻意縮減。
         - 僅當中文總字數 > 16 字、含詳細解剖位置／分期／長括號，或預估越／印文翻譯 > 55 字元（會導致卡片超過兩行）時，才啟動精簡：去除過細分期、解剖位置與冗長括號，保留臨床核心病名（例如「右肺中葉肺腺癌第IVB期（合併脊椎及腦轉移）」精簡為「肺腺癌（轉移）」），嚴禁刪除失智、癲癇、中風、癌症、洗腎等重大交班紅旗！
+        - 【務必保留「術後」並簡潔描述】：若原病歷明確記載癌症或疾病曾經開刀／切除／術後（例如「10年前大腸癌第三期術後」、「10年前膽囊切除手術」、「20年前患側腎臟切除手術(不明側)」），【絕不可】把「術後」刪掉只寫「大腸癌」，應簡潔保留手術資訊，輸出為「大腸癌術後」、「膽囊切除術後」、「腎臟切除術後」，讓照護人員一眼掌握曾開刀過；若原文未記載開刀或術後，則不可自行加上「術後」。
      0.5. 【嚴格醫學邏輯與忠實原診斷原則（適用於所有疾病）】：
         - 所有疾病名稱必須嚴格符合臨床醫學分類與病歷原文，嚴禁將不同病因或不同診斷類別的疾病互相替換、歸類或推測。
         - 特別禁止之常見混淆：智能障礙／心智障礙 ≠ 失智症；譫妄（急性意識混亂）≠ 失智症；思覺失調症／躁鬱症／憂鬱症等精神疾病 ≠ 失智症；腦出血 ≠ 腦梗塞；腦性麻痺 ≠ 腦中風；巴金森氏症 ≠ 失智症（除非病歷明載合併失智）；第1型與第2型糖尿病不得混改；慢性腎臟病／洗腎 ≠ 泌尿道感染。
