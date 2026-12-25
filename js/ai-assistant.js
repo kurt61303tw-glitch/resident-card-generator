@@ -208,7 +208,7 @@ const AiAssistant=(()=>{
     // 9. 防自拔管路：個案確實留置管路且合併混亂/譫妄/躁動/失智（若「管路概況」標示為移除則不算）
     const ngOverviewPrec = inspectTubeOverviewStatus(text, /鼻胃管|NG\b/i);
     const foleyOverviewPrec = inspectTubeOverviewStatus(text, /導尿管|Foley/i);
-    const otherTubeOverviewPrec = inspectTubeOverviewStatus(text, /氣切|造廔|胃造口|PEG/i);
+    const otherTubeOverviewPrec = inspectTubeOverviewStatus(text, /氣切|造[廔瘻]|胃造[口廔瘻]|PEG/i);
     const hasActiveOverviewTube = ngOverviewPrec.active || foleyOverviewPrec.active || otherTubeOverviewPrec.active;
     const hasExplicitNoTube = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
       (checkedBox('無').test(text) && /管路/.test(text));
@@ -216,8 +216,8 @@ const AiAssistant=(()=>{
       hasActiveOverviewTube ||
       (o?.dietAssistance === '鼻胃管灌食' || o?.dietAssistance === '胃造口灌食') ||
       (o?.elimination && (o.elimination.includes('留置導尿管') || o.elimination.includes('腸造口照護'))) ||
-      checkedBox('(?:鼻胃管|尿管|導尿管|氣切|造廔口)').test(text) ||
-      /管路(?:情況|狀態)[：:\s]*(?!無)(?:鼻胃管|尿管|導尿管|氣切|造廔)|存導尿管|留置(?:鼻胃管|導尿管|尿管|氣切)|使用(?:鼻胃管|導尿管|尿管|氣切)|氣切造口/.test(compact)
+      checkedBox('(?:鼻胃管|尿管|導尿管|氣切|造[廔瘻]口|胃造[口廔瘻])').test(text) ||
+      /管路(?:情況|狀態)[：:\s]*(?!無)(?:鼻胃管|尿管|導尿管|氣切|造[廔瘻]|胃造[口廔瘻])|存導尿管|留置(?:鼻胃管|導尿管|尿管|氣切|胃造[口廔瘻])|使用(?:鼻胃管|導尿管|尿管|氣切|胃造[口廔瘻])|氣切造口/.test(compact)
     );
     const hasCognitiveRisk = /混亂|譫妄|失智|認知障礙|智能缺損|胡言亂語|躁動|斷續睡眠/.test(compact) || o?.consciousness === '混亂' || o?.consciousness === '譫妄';
     if (/防自拔管路|防拔管/.test(compact) || (hasRealTube && hasCognitiveRisk)) {
@@ -1708,14 +1708,14 @@ const AiAssistant=(()=>{
     const explicitAssist = text.match(/(?:進食協助|進食方式|進食能力|進食狀況|進食|Feeding)\s*[:：為是]?\s*([^\n\r;；]+(?:\n[^\n\r;；]+){0,2})/i);
     if(explicitAssist){
       const daChunk = explicitAssist[1].trim();
-      if(checkedBox('(?:鼻胃管灌食|鼻胃管|\\bNG\\b)').test(daChunk)) { o.dietAssistance = '鼻胃管灌食'; o.dietTexture = '流質飲食'; }
-      else if(checkedBox('(?:胃造口灌食|胃造口|胃造廔|\\bPEG\\b)').test(daChunk)) { o.dietAssistance = '胃造口灌食'; o.dietTexture = '流質飲食'; }
+      if(checkedBox('(?:胃造[口廔瘻](?:口管|管)?灌食|胃造[口廔瘻](?:口管|管)?|\\bPEG\\b|Gastrostomy)').test(daChunk)) { o.dietAssistance = '胃造口灌食'; o.dietTexture = '流質飲食'; }
+      else if(checkedBox('(?:鼻胃管灌食|鼻胃管|\\bNG\\b)').test(daChunk)) { o.dietAssistance = '鼻胃管灌食'; o.dietTexture = '流質飲食'; }
       else if(checkedBox('(?:可自行進食|自行進食|自理|自己吃|獨立|正常|self\\s*feeding)').test(daChunk)) o.dietAssistance = '可自行進食';
       else if(checkedBox('(?:需部分協助進食|部分協助|半協助|需協助進食|協助進食|需人提醒|需人切碎)').test(daChunk)) o.dietAssistance = '需部分協助進食';
       else if(checkedBox('(?:需完全協助餵食|完全協助|全餵食|全由他人餵|需餵食|需人餵|協助餵食|完全依賴|專人餵食)').test(daChunk)) o.dietAssistance = '需完全協助餵食';
       else if(!/(?:\[\s*\]|□|○|\(　?\))/.test(daChunk)){
-        if(/鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i.test(daChunk)) { o.dietAssistance = '鼻胃管灌食'; o.dietTexture = '流質飲食'; }
-        else if(/胃造口|胃造廔|\bPEG\b/i.test(daChunk)) { o.dietAssistance = '胃造口灌食'; o.dietTexture = '流質飲食'; }
+        if(/胃造[口廔瘻]|Gastrostomy|\bPEG\b/i.test(daChunk)) { o.dietAssistance = '胃造口灌食'; o.dietTexture = '流質飲食'; }
+        else if(/鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i.test(daChunk)) { o.dietAssistance = '鼻胃管灌食'; o.dietTexture = '流質飲食'; }
         else if(/完全協助|全餵食|全由他人餵|需餵食|需人餵|協助餵食|完全依賴|專人餵食/.test(daChunk)) o.dietAssistance = '需完全協助餵食';
         else if(/部分協助|半協助|需協助進食|協助進食|需人提醒|需人切碎/.test(daChunk)) o.dietAssistance = '需部分協助進食';
         else if(/自行進食|自理|自己吃|獨立|正常|self\s*feed/i.test(daChunk)) o.dietAssistance = '可自行進食';
@@ -1723,28 +1723,42 @@ const AiAssistant=(()=>{
     }
 
     if(!o.dietAssistance){
-      // 嚴防將空白表格的印刷「□鼻胃管 / □造廔口管」誤判為灌食！
-      const tubeFieldMatch = text.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r,，。;；]+)/);
+      // 嚴防將空白表格的印刷「□鼻胃管 / □造廔口管」誤判為灌食，並嚴格區分「胃造口／胃造廔口管」與「鼻胃管」（管灌配方不可誤覆蓋胃造廔！）
+      const tubeFieldMatch = text.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r。;；]+)/);
       const explicitTubeField = tubeFieldMatch ? tubeFieldMatch[1].trim() : '';
+      const pegOverview = inspectTubeOverviewStatus(text, /胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy/i);
+      const ngOverview = inspectTubeOverviewStatus(text, /鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i);
+      const hasPegRemoved = (pegOverview.removed && !pegOverview.active) || /拔除胃造[口廔瘻]|移除胃造[口廔瘻]|胃造[口廔瘻][^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?胃造[口廔瘻]/.test(text);
+      const hasNgRemoved = (ngOverview.removed && !ngOverview.active) || /拔除(?:鼻胃管|NG)|移除(?:鼻胃管|NG)|鼻胃管[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?鼻胃管/.test(text);
       const hasExplicitNoTube = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
         (checkedBox('無').test(text) && /管路/.test(text));
-      const hasOralRoute = /營養途徑\s*[:：]?\s*(?:由口|經口|自行進食)|進食途徑\s*[:：]?\s*(?:由口|經口)/i.test(text) && !/鼻胃管|胃造口/.test(text);
+      const hasOralRoute = /營養途徑\s*[:：]?\s*(?:由口|經口|自行進食)|進食途徑\s*[:：]?\s*(?:由口|經口)/i.test(text) && !/鼻胃管|胃造[口廔瘻]|PEG/i.test(text);
 
-      const hasNgConfirmed = !hasExplicitNoTube && !hasOralRoute && (
+      const hasPegConfirmed = !hasExplicitNoTube && !hasOralRoute && !hasPegRemoved && (
+        pegOverview.active ||
+        checkedBox('(?:胃造[口廔瘻](?:口管|管)?|\\bPEG\\b|Gastrostomy)').test(text) ||
+        (/(?:胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy)/i.test(explicitTubeField) && !/無(?:留置)?胃造[口廔瘻]|移除|拔除/.test(explicitTubeField)) ||
+        /營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|\bPEG\b|Gastrostomy)|進食協助\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|\bPEG\b)/i.test(text) ||
+        /留置胃造[口廔瘻]|胃造[口廔瘻](?:口管|管)?灌食|胃造[口廔瘻]口管/.test(compactText)
+      );
+
+      const hasNgDirect = !hasExplicitNoTube && !hasOralRoute && !hasNgRemoved && (
+        ngOverview.active ||
         checkedBox('(?:鼻胃管|\\bNG\\b)').test(text) ||
-        /(?:鼻胃管|\bNG(?:\s*tube|\s*管)?\b)/i.test(explicitTubeField) ||
-        /營養途徑\s*[:：]?\s*.*鼻胃管|進食類型\s*[:：]?\s*.*管灌|進食協助\s*[:：]?\s*.*鼻胃管/i.test(text) ||
-        /留置鼻胃管|鼻胃管灌食|鼻胃飼管|\bNG\s*(?:tube|feeding)\b|管灌配方/.test(compactText)
+        (/(?:鼻胃管|\bNG(?:\s*tube|\s*管)?\b)/i.test(explicitTubeField) && !/無(?:留置)?鼻胃管|移除|拔除/.test(explicitTubeField)) ||
+        /營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:鼻胃管|\bNG\b)|進食協助\s*[:：]?\s*[^\n\r]{0,20}(?:鼻胃管|\bNG\b)/i.test(text) ||
+        /留置鼻胃管|鼻胃管灌食|鼻胃飼管|\bNG\s*(?:tube|feeding)\b/i.test(compactText)
       );
 
-      const hasPegConfirmed = !hasExplicitNoTube && !hasOralRoute && (
-        checkedBox('(?:胃造口|\\bPEG\\b)').test(text) ||
-        /(?:胃造口|胃造廔|\bPEG\b)/i.test(explicitTubeField) ||
-        /營養途徑\s*[:：]?\s*.*(?:胃造口|\bPEG\b)|進食協助\s*[:：]?\s*.*(?:胃造口|\bPEG\b)/i.test(text) ||
-        /留置胃造口|胃造口灌食|胃造廔灌食/.test(compactText)
-      );
+      // 「管灌配方／進食類型：管灌」對胃造廔與鼻胃管都適用，僅在確認非胃造廔且未移除鼻胃管時，才當作鼻胃管備援
+      const hasNgConfirmed = hasNgDirect || (!hasPegConfirmed && !hasExplicitNoTube && !hasOralRoute && !hasNgRemoved && (
+        /進食類型\s*[:：]?\s*[^\n\r]{0,20}管灌/i.test(text) || /管灌配方/.test(compactText)
+      ));
 
-      if(hasNgConfirmed){
+      if(hasPegConfirmed && !hasNgDirect){
+        o.dietAssistance = '胃造口灌食';
+        o.dietTexture = '流質飲食';
+      }else if(hasNgConfirmed){
         o.dietAssistance = '鼻胃管灌食';
         o.dietTexture = '流質飲食';
       }else if(hasPegConfirmed){
@@ -1950,7 +1964,7 @@ const AiAssistant=(()=>{
 
     // 腸造口照護防臆測：嚴禁將空白評估表的印刷「□造廔口管：部位」當成腸造口！
     const hasNoStoma = hasExplicitNoTubeElim || /無(?:腸)?造口|未造口|無人工肛門|無造廔口|無造廔|未留置造口|造口[：:\s]*(?:無|否)/.test(compactText);
-    const isGastrostomyOnly = /胃造口|胃造廔|PEG\b/i.test(compactText) && !/腸造口|人工肛門|結腸造口|迴腸造口/i.test(compactText);
+    const isGastrostomyOnly = /胃造[口廔瘻]|PEG\b|Gastrostomy/i.test(compactText) && !/腸造口|人工肛門|結腸造口|迴腸造口/i.test(compactText);
     const hasNaturalStool = /大便\s*[:：\s\S]*?(?:軟便劑|甘油|塞劑|正常排便|自解|服用軟便劑|大便處置)/.test(text) && !/造口袋|人工肛門袋/.test(compactText);
     const hasCheckedStoma = checkedBox('(?:腸造口|人工肛門|結腸造口|迴腸造口)').test(text) ||
       (checkedBox('造廔口管?').test(text) && !/造廔口管?[：:\s]*(?:胃|PEG|氣切|無|\s|$)/.test(compactText));
@@ -2235,8 +2249,8 @@ const AiAssistant=(()=>{
     // 7. 飲食形態與進食協助：未知時留白。
     let daVal = typeof raw?.dietAssistance === 'string' ? raw.dietAssistance.trim() : '';
     if (daVal) {
-      if (/鼻胃管/.test(daVal)) daVal = '鼻胃管灌食';
-      else if (/胃造口|胃造廔|PEG/i.test(daVal)) daVal = '胃造口灌食';
+      if (/胃造[口廔瘻]|PEG|Gastrostomy/i.test(daVal)) daVal = '胃造口灌食';
+      else if (/鼻胃管|\bNG\b/i.test(daVal)) daVal = '鼻胃管灌食';
       else if (/完全協助|全餵食|餵食|完全依賴|專人餵食/.test(daVal)) daVal = '需完全協助餵食';
       else if (/部分協助|半協助|需人提醒|需切碎/.test(daVal)) daVal = '需部分協助進食';
       else if (/自行進食|自理|獨立|正常/.test(daVal)) daVal = '可自行進食';
@@ -2249,35 +2263,52 @@ const AiAssistant=(()=>{
     if (raw?.dietAssistanceOther && (!daVal || daVal === '其他' || !allowed.dietAssistance.includes(daVal))) {
       daVal = '其他';
     }
-    // 嚴防模型因空白表格中的「管路使用：□鼻胃管」印刷字而誤填鼻胃管/胃造口灌食
-    if ((daVal === '鼻胃管灌食' || daVal === '胃造口灌食') && contextText) {
+    // 嚴防模型因空白表格「□鼻胃管」或「進食類型：管灌配方」而把胃造廔口管誤判為鼻胃管灌食
+    if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
-      const hasCheckedNg = checkedBox('(?:鼻胃管|NG)').test(contextText) ||
-        /管路情況\s*[:：]?\s*.*鼻胃管|營養途徑\s*[:：]?\s*.*鼻胃管|進食類型\s*[:：]?\s*.*管灌|留置鼻胃管/.test(contextText);
-      const hasCheckedPeg = checkedBox('(?:胃造口|PEG)').test(contextText) ||
-        /管路情況\s*[:：]?\s*.*(?:胃造口|PEG)|營養途徑\s*[:：]?\s*.*(?:胃造口|PEG)|留置胃造口/.test(contextText);
+      const pegOverviewCtx = inspectTubeOverviewStatus(contextText, /胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy/i);
+      const ngOverviewCtx = inspectTubeOverviewStatus(contextText, /鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i);
+      const hasPegRemovedCtx = (pegOverviewCtx.removed && !pegOverviewCtx.active) || /拔除胃造[口廔瘻]|移除胃造[口廔瘻]|胃造[口廔瘻][^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?胃造[口廔瘻]/.test(contextText);
+      const hasNgRemovedCtx = (ngOverviewCtx.removed && !ngOverviewCtx.active) || /拔除(?:鼻胃管|NG)|移除(?:鼻胃管|NG)|鼻胃管[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?鼻胃管/.test(contextText);
 
-      if (daVal === '胃造口灌食' && !hasCheckedPeg) {
-        daVal = hasCheckedNg ? '鼻胃管灌食' : (/完全協助|全餵/.test(compactCtx) ? '需完全協助餵食' : (/部分協助|半協助/.test(compactCtx) ? '需部分協助進食' : '可自行進食'));
-      } else if (daVal === '鼻胃管灌食' && !hasCheckedNg) {
-        daVal = hasCheckedPeg ? '胃造口灌食' : (/完全協助|全餵/.test(compactCtx) ? '需完全協助餵食' : (/部分協助|半協助/.test(compactCtx) ? '需部分協助進食' : '可自行進食'));
-      }
-    }
-    // 若進食協助未定或未知，依據 contextText 中 ADL / IADL / 描述自動填寫正確適合選項
-    if (!daVal && contextText) {
-      const compactCtx = contextText.replace(/\s+/g, '');
-      const adlFMatch = contextText.match(/(?:ADL[^\n\r]*?)?進食[^\n\r\d]{0,8}[:：=]?\s*(\d{1,2})\s*分?/i);
-      const adlFScore = adlFMatch ? parseInt(adlFMatch[1], 10) : null;
-      if (checkedBox('(?:鼻胃管|NG)').test(contextText) || /留置鼻胃管|鼻胃管灌食/.test(compactCtx)) {
-        daVal = '鼻胃管灌食';
-      } else if (checkedBox('(?:胃造口|PEG)').test(contextText) || /留置胃造口|胃造口灌食/.test(compactCtx)) {
-        daVal = '胃造口灌食';
-      } else if (adlFScore === 10 || /進食[:：]?(?:10分|自理|獨立|自己吃|自行進食)/.test(compactCtx) || checkedBox('(?:10分|獨立|自理|自行進食)').test(contextText)) {
-        daVal = '可自行進食';
-      } else if (adlFScore === 5 || /進食[:：]?(?:5分|部分協助|需協助|需人提醒|需切碎)/.test(compactCtx) || checkedBox('(?:5分|需協助|部分協助)').test(contextText)) {
-        daVal = '需部分協助進食';
-      } else if (adlFScore === 0 || /進食[:：]?(?:0分|完全協助|專人餵食|完全依賴)/.test(compactCtx) || checkedBox('(?:0分|完全依賴|完全協助)').test(contextText)) {
-        daVal = '需完全協助餵食';
+      const hasCheckedPeg = !hasPegRemovedCtx && (
+        pegOverviewCtx.active ||
+        checkedBox('(?:胃造[口廔瘻](?:口管|管)?|\\bPEG\\b|Gastrostomy)').test(contextText) ||
+        /管路(?:情況|狀態)\s*[:：]?\s*[^\n\r]{0,40}(?:胃造[口廔瘻]|PEG|Gastrostomy)|營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|PEG|Gastrostomy)|留置胃造[口廔瘻]|胃造[口廔瘻]口管/i.test(contextText)
+      );
+      const hasDirectNg = !hasNgRemovedCtx && (
+        ngOverviewCtx.active ||
+        checkedBox('(?:鼻胃管|\\bNG\\b)').test(contextText) ||
+        /管路(?:情況|狀態)\s*[:：]?\s*[^\n\r]{0,40}鼻胃管|營養途徑\s*[:：]?\s*[^\n\r]{0,20}鼻胃管|留置鼻胃管|鼻胃管灌食/i.test(contextText)
+      );
+      // 單純「管灌配方」不得在已確認為胃造廔口管時誤視為鼻胃管
+      const hasCheckedNg = hasDirectNg || (!hasCheckedPeg && !hasNgRemovedCtx && /進食類型\s*[:：]?\s*[^\n\r]{0,20}管灌/i.test(contextText));
+
+      if (daVal === '鼻胃管灌食' || daVal === '胃造口灌食') {
+        if (daVal === '胃造口灌食' && !hasCheckedPeg) {
+          daVal = hasCheckedNg ? '鼻胃管灌食' : (/完全協助|全餵/.test(compactCtx) ? '需完全協助餵食' : (/部分協助|半協助/.test(compactCtx) ? '需部分協助進食' : '可自行進食'));
+        } else if (daVal === '鼻胃管灌食' && hasCheckedPeg && !hasDirectNg) {
+          // 原文明確記載為胃造廔口管且無鼻胃管時，強制修正回「胃造口灌食」
+          daVal = '胃造口灌食';
+        } else if (daVal === '鼻胃管灌食' && !hasCheckedNg) {
+          daVal = hasCheckedPeg ? '胃造口灌食' : (/完全協助|全餵/.test(compactCtx) ? '需完全協助餵食' : (/部分協助|半協助/.test(compactCtx) ? '需部分協助進食' : '可自行進食'));
+        }
+      } else if (!daVal) {
+        const adlFMatch = contextText.match(/(?:ADL[^\n\r]*?)?進食[^\n\r\d]{0,8}[:：=]?\s*(\d{1,2})\s*分?/i);
+        const adlFScore = adlFMatch ? parseInt(adlFMatch[1], 10) : null;
+        if (hasCheckedPeg && !hasDirectNg) {
+          daVal = '胃造口灌食';
+        } else if (hasCheckedNg) {
+          daVal = '鼻胃管灌食';
+        } else if (hasCheckedPeg) {
+          daVal = '胃造口灌食';
+        } else if (adlFScore === 10 || /進食[:：]?(?:10分|自理|獨立|自己吃|自行進食)/.test(compactCtx) || checkedBox('(?:10分|獨立|自理|自行進食)').test(contextText)) {
+          daVal = '可自行進食';
+        } else if (adlFScore === 5 || /進食[:：]?(?:5分|部分協助|需協助|需人提醒|需切碎)/.test(compactCtx) || checkedBox('(?:5分|需協助|部分協助)').test(contextText)) {
+          daVal = '需部分協助進食';
+        } else if (adlFScore === 0 || /進食[:：]?(?:0分|完全協助|專人餵食|完全依賴)/.test(compactCtx) || checkedBox('(?:0分|完全依賴|完全協助)').test(contextText)) {
+          daVal = '需完全協助餵食';
+        }
       }
     }
     if(allowed.dietAssistance.includes(daVal)){
@@ -2753,8 +2784,8 @@ const AiAssistant=(()=>{
    - ADL 進食項目 10分、IADL/日常生活評估「可自理進食、獨立自行用餐」➔ 填寫「可自行進食」。
    - ADL 進食項目 5分、需人提醒/督促、需人幫忙剪碎切肉、需部分協助 ➔ 填寫「需部分協助進食」。
    - ADL 進食項目 0分、無法自己吃、完全依賴他人餵食、專人餵食 ➔ 填寫「需完全協助餵食」。
-   - 留置鼻胃管 ➔ 填寫「鼻胃管灌食」（飲食形態 dietTexture 必設為「流質飲食」）。
-   - 留置胃造口（PEG）➔ 填寫「胃造口灌食」（飲食形態 dietTexture 必設為「流質飲食」）。
+   - 留置胃造口／胃造廔口管／胃造瘻（PEG）➔ 必填寫「胃造口灌食」（飲食形態 dietTexture 必設為「流質飲食」；切勿因看到「進食類型：管灌配方營養品」就誤填「鼻胃管灌食」！）。
+   - 留置鼻胃管（NG tube）➔ 填寫「鼻胃管灌食」（飲食形態 dietTexture 必設為「流質飲食」）。
    - 【重要防臆測】：若評估表印刷有「□鼻胃管」但未打勾，且由口進食，絕不可填鼻胃管灌食！
 4. 移位能力（transferAbility）限填：可自行走動、需扶持、需協助上下床、需2人協助、完全臥床、絕對臥床。依據 ADL、下肢肌力與行動能力客觀判定（例如下肢肌力2分、無法行走、ADL 0分則填入「需2人協助」或「完全臥床」/「絕對臥床」）。
 5. 輔具使用（aids）：嚴格依照檔案中「明確有勾選或記載使用」的輔具填入；未勾選的選項（例如表格中印有氣墊床、便盆椅但未勾選）絕不可猜測帶入！
