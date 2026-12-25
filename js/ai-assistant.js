@@ -80,7 +80,7 @@
 
 /* AI 智慧輔助：只帶入原始資料明確記載的資訊；不足或矛盾資訊保留空白並提示。 */
 const AiAssistant=(()=>{
-  const KEY='resident_card_gemini_api_key_session',PASSWORD_HASH_KEY='resident_card_ai_settings_password_hash',HEALTH_KEY='resident_card_gemini_health_session',HEALTH_TTL=15*60*1000; let files=[],dedicatedHeadshotFile=null,settingsUnlocked=false,activeAnalysisAbort=null,analysisRunning=false,transientHealth=null;
+  const KEY='resident_card_gemini_api_key_session',PASSWORD_HASH_KEY='resident_card_ai_settings_password_hash',HEALTH_KEY='resident_card_gemini_health_session',HEALTH_TTL=15*60*1000; let files=[],dedicatedHeadshotFile=null,settingsUnlocked=false,activeAnalysisAbort=null,analysisRunning=false,transientHealth=null,lastProgressPercent=0,lastProgressMsg='';
   const labels={nameZh:'中文姓名',nameSecondary:'第二語言姓名',gender:'性別',medicalHistory:'主要疾病',consciousness:'外表意識',hearing:'聽力狀態',vision:'視力狀態',dietTexture:'飲食形態',dietAssistance:'進食協助',transferAbility:'移位能力',aids:'使用輔具',elimination:'排泄方式',precautions:'重要注意事項'};
   const allowed={consciousness:['清醒','混亂','譫妄','嗜睡','木僵','昏迷','半昏迷','植物人','其他'],hearing:['正常','輕度重聽','重聽','需戴助聽器','需大聲說話','需大聲面對面說話','嚴重重聽','全聾','其他'],vision:['正常','視力模糊退化','需戴眼鏡','白內障','青光眼','弱視','單眼失明','全盲','其他'],dietTexture:['正常餐','剪菜飯','攪菜粥','軟質飲食','碎食飲食','流質飲食','低鹽飲食','糖尿病低糖餐','限制水分','其他'],dietAssistance:['可自行進食','需部分協助進食','需完全協助餵食','鼻胃管灌食','胃造口灌食','其他'],transferAbility:['可自行走動','需扶持','需協助上下床','需2人協助','完全臥床','絕對臥床','其他','待確認'],aids:['輪椅','助行器','單拐','四腳拐','拐杖','氣墊床','移位機','便盆椅','無使用輔具'],elimination:['自行如廁','尿布','尿褲','留置導尿管','便盆椅','尿壺','腸造口照護'],precautions:['小心跌倒','翻身擺位','拍背排痰','蒸氣吸入','血糖監測','拒藥傾向','藏藥行為','安寧療護','嗆咳風險','左手禁治療','右手禁治療','壓傷高風險','防自拔管路','補充水分','限制水分','傷口照護','情緒關懷','約束安全']};
   const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -372,6 +372,12 @@ const AiAssistant=(()=>{
       modal.classList.add('active');
     }
     updateKey();
+    if(analysisRunning){
+      // 分析進行中重新打開視窗：保留並同步呈現目前背景進度，絕不重置或中斷分析
+      progress(true, lastProgressPercent || 10, lastProgressMsg || 'AI 正在背景分析中，請稍候…');
+      setAnalysisRunning(true);
+      return;
+    }
     progress(false);
     const pTrack=$('ai-progress-track'), pFill=$('ai-progress-fill'), pMsg=$('ai-status-message'), pPct=$('ai-progress-percent'), pBox=$('aiStatusBox');
     if(pBox) pBox.style.display='none';
@@ -404,10 +410,11 @@ const AiAssistant=(()=>{
   }
   function bind(){
     $('btn-open-ai-modal')?.addEventListener('click',openModal);
-    $('btn-close-ai-modal')?.addEventListener('click',stopOrCloseAnalysis);
+    // 只有明確點擊「取消／停止」按鈕才會中止分析；點擊右上角 ×、按 Esc 或點擊視窗外僅關閉彈窗，不影響背景分析
+    $('btn-close-ai-modal')?.addEventListener('click',closeModal);
     $('btn-cancel-ai-modal')?.addEventListener('click',stopOrCloseAnalysis);
-    $('ai-assistant-modal')?.addEventListener('cancel',event=>{
-      if(analysisRunning){event.preventDefault();stopOrCloseAnalysis();}
+    $('ai-assistant-modal')?.addEventListener('click',event=>{
+      if(event.target===$('ai-assistant-modal')) closeModal();
     });
     $('btn-run-ai-analysis')?.addEventListener('click',run);
     $('btn-clear-ai-text')?.addEventListener('click', () => {
@@ -1117,6 +1124,13 @@ const AiAssistant=(()=>{
     }
   }
   function progress(show,p=0,msg=''){
+    if(show){
+      lastProgressPercent=p;
+      lastProgressMsg=msg;
+    }else if(!analysisRunning){
+      lastProgressPercent=0;
+      lastProgressMsg='';
+    }
     const box=$('aiStatusBox');
     const a=$('ai-progress-track'),b=$('ai-progress-fill'),c=$('ai-status-message'),d=$('ai-progress-percent');
     const outer=$('globalAiOuterProgress'), outerPct=$('globalAiOuterPct');
