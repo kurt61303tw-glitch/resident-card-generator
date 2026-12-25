@@ -1,55 +1,48 @@
 
-    /* === 最新模型偵測與 AI 代入模型即時提示（支援 Dialog Top-Layer，零版面異動） === */
+    /* === 單一來源：最新模型評分與排序（同代優先穩定 Flash 兼顧速度與免費額度，Pro 作為高品質備援） === */
+    window.scoreGeminiModel = function(id) {
+      const lower = String(id || '').replace(/^models\//, '').toLowerCase().trim();
+      if (!lower.startsWith('gemini-')) return -1;
+      if (/(embedding|embed|imagen|image|veo|tts|audio|live|realtime|aqa|robotics|computer-use|deep-research|learnlm|whisper)/.test(lower)) return -1;
+      if (lower === 'gemini-flash-latest') return 2600;
+      if (lower === 'gemini-pro-latest') return 2520;
+      const m = lower.match(/^gemini-(\d+(?:\.\d+)?)(?:-(.+))?$/);
+      if (!m) return 100;
+      const ver = parseFloat(m[1]);
+      const suf = m[2] || '';
+      let tier = 50;
+      // 同版本優先順位：標準 Flash > Neon/Pro > Hydrogen/Argon/Carbon > Flash-Lite
+      if (/^flash\b/.test(suf) && !/lite|8b/.test(suf)) tier = 92;
+      else if (/^neon\b/.test(suf)) tier = 90;
+      else if (/^pro\b/.test(suf) && !/exp|001/.test(suf)) tier = 86;
+      else if (/^hydrogen\b/.test(suf)) tier = 84;
+      else if (/^argon\b/.test(suf)) tier = 82;
+      else if (/^carbon\b/.test(suf)) tier = 80;
+      else if (/flash-lite|8b/.test(suf)) tier = 68;
+      if (!/preview|exp/.test(suf)) tier += 4;
+      if (lower.endsWith('-latest') || lower.endsWith('-001')) tier += 1;
+      return Math.round(ver * 1000) + tier;
+    };
+
     window.sortGeminiModelsLatestFirst = function(modelList) {
       try {
         const list = Array.isArray(modelList) ? [...new Set(modelList.filter(Boolean))] : [];
         if (!list.length) return list;
-        const score = id => {
-          const lower = String(id || '').toLowerCase();
-          if (/(embedding|embed|imagen|image|veo|tts|audio|live|realtime|aqa|robotics|computer-use|deep-research|learnlm|whisper)/.test(lower)) return -1;
-          const m = lower.match(/^gemini-(\d+(?:\.\d+)?)(?:-(.+))?$/);
-          if (!m) return lower === 'gemini-flash-latest' ? 1500 : (lower === 'gemini-pro-latest' ? 1400 : 100);
-          const ver = parseFloat(m[1]);
-          const suf = m[2] || '';
-          let tier = 50;
-          if (/^neon\b/.test(suf)) tier = 95;
-          else if (/^pro\b/.test(suf) && !/exp|001/.test(suf)) tier = 90;
-          else if (/^flash\b/.test(suf) && !/lite|8b/.test(suf)) tier = 88;
-          else if (/^hydrogen\b/.test(suf)) tier = 86;
-          else if (/^argon\b/.test(suf)) tier = 84;
-          else if (/^carbon\b/.test(suf)) tier = 82;
-          else if (/flash-lite/.test(suf)) tier = 60;
-          if (/preview|exp/.test(suf)) tier -= 5;
-          return ver * 1000 + tier;
-        };
-        const scored = list.map(id => ({ id, s: score(id) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).map(x => x.id);
+        const scored = list
+          .map(id => ({ id: String(id).replace(/^models\//, ''), s: window.scoreGeminiModel(id) }))
+          .filter(x => x.s > 0)
+          .sort((a, b) => b.s - a.s)
+          .map(x => x.id);
         return scored.length ? scored : list;
       } catch (e) { return modelList; }
     };
 
     window.pickLatestGeminiModelInfo = function(models) {
       try {
-        const score = id => {
-          const m = String(id || '').toLowerCase().match(/^gemini-(\d+(?:\.\d+)?)(?:-(.+))?$/);
-          if (!m) return -1;
-          const ver = parseFloat(m[1]);
-          const suf = m[2] || '';
-          if (/(embedding|embed|imagen|image|veo|tts|audio|live|realtime|aqa|robotics|computer-use|deep-research|learnlm|whisper)/.test(suf)) return -1;
-          let tier = 50;
-          if (/^neon\b/.test(suf)) tier = 95;
-          else if (/^pro\b/.test(suf) && !/exp|001/.test(suf)) tier = 90;
-          else if (/^flash\b/.test(suf) && !/lite|8b/.test(suf)) tier = 88;
-          else if (/^hydrogen\b/.test(suf)) tier = 86;
-          else if (/^argon\b/.test(suf)) tier = 84;
-          else if (/^carbon\b/.test(suf)) tier = 82;
-          else if (/flash-lite/.test(suf)) tier = 60;
-          if (/preview|exp/.test(suf)) tier -= 5;
-          return ver * 1000 + tier;
-        };
         const ranked = (models || [])
           .filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
           .map(m => String(m.name || m || '').replace(/^models\//, ''))
-          .map(id => ({ id, s: score(id) }))
+          .map(id => ({ id, s: window.scoreGeminiModel(id) }))
           .filter(x => x.s > 0)
           .sort((a, b) => b.s - a.s);
         if (!ranked.length) return '';
@@ -136,21 +129,148 @@ const AiAssistant=(()=>{
     return { active, removed };
   }
 
+  // 解析固定表格區塊是否真的有資料列（嚴防「約束情況／傷口情形／跌倒紀錄」空表頭誤觸關鍵字）
+  function inspectSectionTableRows(rawText, sectionHeaderRegex, stopRegex, tableHeaderLineRegex) {
+    if (!rawText) return { foundSection: false, rows: [], hasData: false };
+    const m = rawText.match(safeRegExp(`${sectionHeaderRegex.source}\\s*[:：]?([\\s\\S]{0,600}?)(?=${stopRegex.source}|$)`, ''));
+    if (!m) return { foundSection: false, rows: [], hasData: false };
+    const rows = m[1]
+      .split(/[\r\n]+/)
+      .map(l => l.trim())
+      .filter(l => {
+        if (!l) return false;
+        if (tableHeaderLineRegex.test(l)) return false;
+        if (/^(?:\[頁次\s*\d+\]|\d+|台南市私立.+|專業照護病摘|起迄日[:：].+|姓名[:：].+|無|無紀錄|無資料|NONE|-+)$/i.test(l)) return false;
+        return true;
+      });
+    return { foundSection: true, rows, hasData: rows.length > 0 };
+  }
+
+  // 單一來源：抽取病摘固定表格區塊事實（約束、傷口、跌倒）
+  function extractSectionFacts(rawText = '') {
+    const stopAll = /(?:管路概況|約束情況|傷口情形|跌倒紀錄|生命徵象|疾病史|護理評估|目前用藥|住院記錄|門診記錄|營養治療記錄|體位量測|護理計畫|社工計畫|最近三次生化檢查|定期健康評估表|台南市私立|\[頁次)/;
+    const restraint = inspectSectionTableRows(
+      rawText,
+      /約束情況/,
+      stopAll,
+      /^(?:部位|主因|約束方式|日期|[\s、,，/]+)+$/
+    );
+    const wound = inspectSectionTableRows(
+      rawText,
+      /傷口情形/,
+      stopAll,
+      /^(?:傷口部位|傷口方向|原始傷口大小|目前傷口大小|原因|發現日期|最後換藥日期|[\s、,，/]+)+$/
+    );
+    const fall = inspectSectionTableRows(
+      rawText,
+      /跌倒紀錄/,
+      stopAll,
+      /^(?:原因|傷害程度|是否結案|跌倒日期|[\s、,，/]+)+$/
+    );
+    return { restraint, wound, fall };
+  }
+
+  // 單一來源：抽取所有管路（胃造廔／鼻胃管／導尿管／其他管路）實際使用狀態，供 parseOffline、normalise 與注意事項共用
+  function extractTubeFacts(rawText = '') {
+    const text = String(rawText || '');
+    const compact = text.replace(/[\s\u3000\t]+/g, '');
+    const tubeFieldMatch = text.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r。;；]+)/);
+    const explicitTubeField = tubeFieldMatch ? tubeFieldMatch[1].trim() : '';
+    const explicitNoTube = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
+      (checkedBox('無').test(text) && /管路/.test(text));
+    const oralRoute = /營養途徑\s*[:：]?\s*(?:由口|經口|自行進食)|進食途徑\s*[:：]?\s*(?:由口|經口)/i.test(text) && !/鼻胃管|胃造[口廔瘻]|PEG/i.test(text);
+
+    // 1. 胃造口／胃造廔口管／PEG
+    const pegOverview = inspectTubeOverviewStatus(text, /胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy/i);
+    const pegRemoved = (pegOverview.removed && !pegOverview.active) ||
+      /拔除胃造[口廔瘻]|移除胃造[口廔瘻]|胃造[口廔瘻][^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?胃造[口廔瘻]/.test(text);
+    const pegActive = !explicitNoTube && !oralRoute && !pegRemoved && (
+      pegOverview.active ||
+      checkedBox('(?:胃造[口廔瘻](?:口管|管)?|\\bPEG\\b|Gastrostomy)').test(text) ||
+      (/(?:胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy)/i.test(explicitTubeField) && !/無(?:留置)?胃造[口廔瘻]|移除|拔除/.test(explicitTubeField)) ||
+      /營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|\bPEG\b|Gastrostomy)|進食協助\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|\bPEG\b)/i.test(text) ||
+      /留置胃造[口廔瘻]|胃造[口廔瘻](?:口管|管)?灌食|胃造[口廔瘻]口管/.test(compact)
+    );
+
+    // 2. 鼻胃管／NG（區分直接證據與通用「管灌配方」備援，避免覆蓋胃造廔口管）
+    const ngOverview = inspectTubeOverviewStatus(text, /鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i);
+    const ngRemoved = (ngOverview.removed && !ngOverview.active) ||
+      /拔除(?:鼻胃管|NG)|移除(?:鼻胃管|NG)|鼻胃管[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?鼻胃管/.test(text);
+    const ngDirect = !explicitNoTube && !oralRoute && !ngRemoved && (
+      ngOverview.active ||
+      checkedBox('(?:鼻胃管|\\bNG\\b)').test(text) ||
+      (/(?:鼻胃管|\bNG(?:\s*tube|\s*管)?\b)/i.test(explicitTubeField) && !/無(?:留置)?鼻胃管|移除|拔除/.test(explicitTubeField)) ||
+      /營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:鼻胃管|\bNG\b)|進食協助\s*[:：]?\s*[^\n\r]{0,20}(?:鼻胃管|\bNG\b)/i.test(text) ||
+      /留置鼻胃管|鼻胃管灌食|鼻胃飼管|\bNG\s*(?:tube|feeding)\b/i.test(compact)
+    );
+    const ngActive = ngDirect || (!pegActive && !explicitNoTube && !oralRoute && !ngRemoved && (
+      /進食類型\s*[:：]?\s*[^\n\r]{0,20}管灌/i.test(text) || /管灌配方/.test(compact)
+    ));
+
+    // 3. 導尿管／Foley
+    const foleyOverview = inspectTubeOverviewStatus(text, /導尿管|Foley/i);
+    const foleyRemoved = (foleyOverview.removed && !foleyOverview.active) ||
+      /拔除(?:導尿管|尿管)|移除(?:導尿管|尿管)|(?:導尿管|尿管)[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?(?:導尿管|尿管)/.test(text);
+    const foleyChecked = checkedBox('(?:導尿管|留置導尿管|存導尿管|尿管|Foley)').test(text);
+    const foleyInTubeField = (/尿管|導尿管|Foley/i.test(explicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)|移除|拔除/.test(explicitTubeField)) ||
+      foleyOverview.active;
+    const foleyInUrination = /排尿方式\s*[:：]?\s*(?:存|留置|使用|插)?(?:導尿管|尿管|集尿袋|Foley)/i.test(text);
+    const explicitNoFoley = explicitNoTube || foleyRemoved ||
+      /未留置(?:導尿管|尿管)|未放尿管/.test(compact) ||
+      /排尿方式\s*[:：]?\s*(?:尿布|尿褲|自行如廁|正常|自解|尿壺)/.test(text);
+    const foleyActive = !foleyRemoved && (
+      (foleyChecked || foleyInTubeField || foleyInUrination) ||
+      (!explicitNoFoley && /存導尿管|留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管|導尿管[^\n]{0,12}(?:更換|留置)/.test(compact))
+    );
+
+    // 4. 其他留置管路（氣切等）
+    const otherOverview = inspectTubeOverviewStatus(text, /氣切|造[廔瘻]|胃造[口廔瘻]|PEG/i);
+    const otherActive = !explicitNoTube && (
+      otherOverview.active ||
+      /氣切造口|留置氣切|使用氣切/.test(compact)
+    );
+
+    return {
+      explicitTubeField,
+      explicitNoTube,
+      oralRoute,
+      peg: { active: pegActive, removed: pegRemoved, overview: pegOverview },
+      ng: { active: ngActive, direct: ngDirect, removed: ngRemoved, overview: ngOverview },
+      foley: { active: foleyActive, removed: foleyRemoved, overview: foleyOverview },
+      otherActive
+    };
+  }
+
   function rankTop3Precautions(o, text=''){
-    const compact = (text || '').replace(/[\s\u3000\t]+/g, '');
+    // 先移除固定空白表格之表頭文字，避免「約束情況／最後換藥日期／跌倒紀錄」空表頭誤觸關鍵字
+    const safeText = String(text || '')
+      .replace(/傷口情形\s*[:：]?[\r\n]+\s*傷口部位[^\r\n]*/g, '')
+      .replace(/約束情況\s*[:：]?[\r\n]+\s*部位\s+主因\s+約束方式\s+日期/g, '')
+      .replace(/跌倒紀錄\s*[:：]?[\r\n]+\s*原因\s+傷害程度\s+是否結案\s+跌倒日期/g, '');
+    const compact = safeText.replace(/[\s\u3000\t]+/g, '');
+    const sectionFacts = extractSectionFacts(text);
+    const tubeFacts = extractTubeFacts(text);
     const candidates = [];
 
-    // 1. 小心跌倒：跌倒史、跌倒高危險群、下肢無力、步態不穩、肌力差、平衡差
-    if (/小心跌倒/.test(compact) || /跌倒|跌倒史|跌倒高危險|跌倒次數|走動有困難|平衡力.*差/.test(compact)) {
+    // 1. 小心跌倒：僅在跌倒紀錄有資料、跌倒篩選分數 >= 3、或明確記載跌倒史／步態不穩時觸發（嚴禁因「跌倒：無」或表頭名稱誤觸）
+    const fallScoreMatch = text.match(/跌倒高危險群篩選表[^\d\r\n]{0,12}(\d{1,2})/);
+    const fallScore = fallScoreMatch ? parseInt(fallScoreMatch[1], 10) : null;
+    const hasExplicitNoFall = /跌倒\s*[:：]?\s*(?:無|否|0次)|無跌倒史|未曾跌倒/.test(text);
+    const hasFallRisk = sectionFacts.fall.hasData ||
+      (fallScore !== null && fallScore >= 3) ||
+      /小心跌倒|防跌倒|跌倒高風險|有跌倒史|曾跌倒|近期跌倒|步態不穩|走動有困難|平衡力.*差/.test(compact) ||
+      (!hasExplicitNoFall && /跌倒高危險群(?!篩選表)/.test(compact));
+    if (hasFallRisk) {
       candidates.push('小心跌倒');
     }
 
-    // 2. 嗆咳風險：吞嚥障礙、無吞嚥能力、嗆咳史、軟質或流質進食易嗆
-    if (/嗆咳風險|防嗆咳/.test(compact) || /吞嚥困難|無吞嚥能力|無法由口進食|常發生嗆咳|嗆咳/.test(compact)) {
+    // 2. 嗆咳風險：吞嚥障礙、無吞嚥能力、嗆咳史（排除「無嗆咳／無吞嚥障礙」）
+    const hasNoChoking = /無嗆咳|無吞嚥障礙|無吞嚥困難|吞嚥正常/.test(compact);
+    if (!hasNoChoking && (/嗆咳風險|防嗆咳|吞嚥障礙|吞嚥困難|無吞嚥能力|無法由口進食|常發生嗆咳|常嗆咳|易嗆咳|嗆咳史/.test(compact))) {
       candidates.push('嗆咳風險');
     }
 
-    // 3. 左手禁治療 / 右手禁治療（看洗腎造廔、肢體禁治療、乳癌患側等處置而採用，通用各大醫院病摘與評估表，高優先醫療禁忌）
+    // 3. 左手禁治療 / 右手禁治療（看洗腎造廔、肢體禁治療、乳癌患側等處置而採用，高優先醫療禁忌）
     if (/左手造廔|左側造廔|左手洗腎|左側洗腎|左手AV|左手A-V|左手動靜脈|左手骨折|左手水腫|左手禁|左手禁止|左側乳癌|left.*(?:AV|fistula|shunt|dialysis|mastectomy)|(?:AVF|AVG|shunt).*left/i.test(compact) || /左(?:手|側)禁(?:止)?(?:治療|量血壓|扎針)/.test(compact)) {
       candidates.push('左手禁治療');
     }
@@ -158,12 +278,12 @@ const AiAssistant=(()=>{
       candidates.push('右手禁治療');
     }
 
-    // 4. 限制水分（使用者明確指引：洗腎透析、嚴重水腫、心衰竭、腎衰竭限水）
+    // 4. 限制水分（洗腎透析、嚴重水腫、心衰竭、腎衰竭限水）
     if (/限制水分|限水|水分限制|水份攝取限制|洗腎限水/.test(compact) || /洗腎|透析|心衰竭|CHF\b|嚴重水腫|水份控制/.test(compact)) {
       candidates.push('限制水分');
     }
 
-    // 5. 蒸氣吸入（使用者明確指引：若提到蒸氣吸入、化痰藥如 Bisolvon/Mucosolvan/Nac 等等，優先採用蒸氣吸入）
+    // 5. 蒸氣吸入（提到蒸氣吸入、化痰藥如 Bisolvon/Mucosolvan/Nac 等，優先採用蒸氣吸入）
     const hasSteamOrInhalation = (
       /蒸氣吸入|吸入治療|噴霧治療|氣霧吸入|超音波噴霧|氣霧/.test(compact) ||
       /化痰藥|祛痰藥|化痰|祛痰|Bisolvon|Mucosolvan|Acetylcysteine|Nac\b|Atrovent|Combivent/i.test(text)
@@ -172,7 +292,7 @@ const AiAssistant=(()=>{
       candidates.push('蒸氣吸入');
     }
 
-    // 6. 拍背排痰（使用者明確指引：只有佐證資料明確痰多時才採用；若痰量少、清澈、正常則嚴禁）
+    // 6. 拍背排痰（只有佐證資料明確痰多時才採用；若痰量少、清澈、正常則嚴禁）
     const hasExplicitNoSputum = /痰量少|少量[,，、\s]*清澈|痰少|少許痰|無痰|稀痰|呼吸音\s*[:：]?\s*正常|呼吸音清晰|呼吸平順|協助抽痰\s*[:：]?\s*不需要|不需抽痰|無抽痰|未抽痰/.test(compact);
     const hasUncheckedSputum = uncheckedBox('(?:拍背排痰|拍痰|抽痰)').test(text);
     const hasExplicitHeavySputum = (
@@ -184,47 +304,41 @@ const AiAssistant=(()=>{
       candidates.push('拍背排痰');
     }
 
-    // 7. 翻身擺位（使用者明確指引：參照 ADL、傷口、身體機能狀況而採用）
+    // 7. 翻身擺位（參照 ADL、實際壓瘡／傷口、身體機能狀況而採用；排除評估表名稱）
     const hasAdlImmobility = (
       /完全依賴|完全臥床|絕對臥床|臥床/.test(compact) ||
       o?.transferAbility === '完全臥床' ||
       o?.transferAbility === '絕對臥床' ||
       o?.transferAbility === '需2人協助' ||
-      /移位.*(?:0分|5分|需2人協助)|平地走動.*(?:0分|5分)|巴氏量表.*(?:[0-3]\d|40)分|ADL.*(?:[0-3]\d|40)分/.test(compact)
+      /移位.*(?:0分|5分|需2人協助)|平地走動.*(?:0分|5分)|巴氏量表[^\d]{0,6}(?:[0-3]?\d|40)(?:分|\b)|ADL[^\d]{0,6}(?:[0-3]?\d|40)(?:分|\b)/.test(compact)
     );
-    const hasPressureWound = /壓瘡|壓傷|褥瘡|換藥|傷口換藥/.test(compact);
+    const hasPressureWound = sectionFacts.wound.hasData || /(?:壓瘡|壓傷|褥瘡)(?!評估|危險因子|量表|篩選)/.test(compact);
     const hasJointStiffness = /四肢關節僵硬|關節僵硬|微僵硬|關節攣縮|偏癱|半身不遂|下肢肌力[012]分|無自力翻身能力/.test(compact);
     if (/翻身擺位|定時翻身/.test(compact) || hasAdlImmobility || hasPressureWound || hasJointStiffness) {
       candidates.push('翻身擺位');
     }
 
-    // 8. 壓傷高風險（原「皮膚完整性」，使用者明確要求更名，並參照 Braden 評估危險群、水腫、消瘦、皮膚受損）
-    const hasBradenRisk = /Braden\s*(?:總分)?[^\d]{0,10}([1-9]|1[0-4])分/.test(compact) || /壓瘡高危險|壓傷高危險|中度危險|高度危險|極高危險|壓傷風險/.test(compact);
-    const hasSkinBreak = /皮膚破損|皮膚受損|水腫|肢體水腫|消瘦|長期臥床|皮膚薄/.test(compact);
-    if (/壓傷高風險|壓瘡高危險|壓傷高危險|皮膚完整性|皮膚完整|皮膚注意/.test(compact) || hasBradenRisk || hasSkinBreak) {
+    // 8. 壓傷高風險（僅參照 Braden／皮膚危險因子評估分數 <= 14、或明確壓傷風險／水腫／破損，不誤抓他表「中度危險」）
+    const bradenMatch = text.match(/(?:Braden|皮膚危險因子評估表)[^\d\r\n]{0,16}(\d{1,2})\s*分?/i);
+    const bradenScore = bradenMatch ? parseInt(bradenMatch[1], 10) : null;
+    const hasBradenRisk = (bradenScore !== null && bradenScore <= 14) || /壓瘡高危險|壓傷高危險|壓傷高風險|壓傷風險/.test(compact);
+    const hasSkinBreak = sectionFacts.wound.hasData || /皮膚破損|皮膚受損|肢體水腫(?!\s*無)|消瘦|長期臥床|皮膚薄/.test(compact);
+    if (hasBradenRisk || hasSkinBreak) {
       candidates.push('壓傷高風險');
     }
 
-    // 9. 防自拔管路：個案確實留置管路且合併混亂/譫妄/躁動/失智（若「管路概況」標示為移除則不算）
-    const ngOverviewPrec = inspectTubeOverviewStatus(text, /鼻胃管|NG\b/i);
-    const foleyOverviewPrec = inspectTubeOverviewStatus(text, /導尿管|Foley/i);
-    const otherTubeOverviewPrec = inspectTubeOverviewStatus(text, /氣切|造[廔瘻]|胃造[口廔瘻]|PEG/i);
-    const hasActiveOverviewTube = ngOverviewPrec.active || foleyOverviewPrec.active || otherTubeOverviewPrec.active;
-    const hasExplicitNoTube = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
-      (checkedBox('無').test(text) && /管路/.test(text));
-    const hasRealTube = !hasExplicitNoTube && (
-      hasActiveOverviewTube ||
+    // 9. 防自拔管路：個案確實有使用中管路且合併認知／躁動／失智風險（使用共用 extractTubeFacts）
+    const hasRealTube = !tubeFacts.explicitNoTube && (
+      tubeFacts.ng.active || tubeFacts.peg.active || tubeFacts.foley.active || tubeFacts.otherActive ||
       (o?.dietAssistance === '鼻胃管灌食' || o?.dietAssistance === '胃造口灌食') ||
-      (o?.elimination && (o.elimination.includes('留置導尿管') || o.elimination.includes('腸造口照護'))) ||
-      checkedBox('(?:鼻胃管|尿管|導尿管|氣切|造[廔瘻]口|胃造[口廔瘻])').test(text) ||
-      /管路(?:情況|狀態)[：:\s]*(?!無)(?:鼻胃管|尿管|導尿管|氣切|造[廔瘻]|胃造[口廔瘻])|存導尿管|留置(?:鼻胃管|導尿管|尿管|氣切|胃造[口廔瘻])|使用(?:鼻胃管|導尿管|尿管|氣切|胃造[口廔瘻])|氣切造口/.test(compact)
+      (o?.elimination && (o.elimination.includes('留置導尿管') || o.elimination.includes('腸造口照護')))
     );
     const hasCognitiveRisk = /混亂|譫妄|失智|認知障礙|智能缺損|胡言亂語|躁動|斷續睡眠/.test(compact) || o?.consciousness === '混亂' || o?.consciousness === '譫妄';
     if (/防自拔管路|防拔管/.test(compact) || (hasRealTube && hasCognitiveRisk)) {
       candidates.push('防自拔管路');
     }
 
-    // 10. 情緒關懷（使用者明確指引：如果有情緒問題、精神方面可以採用）
+    // 10. 情緒關懷（情緒問題或精神疾病史）
     const hasEmotionIssue = /情緒不穩|情緒障礙|焦慮|憂鬱|情緒低落|沮喪|躁動不安|易怒|哭泣|抗拒|失眠|睡眠障礙|入睡困難|恐慌/.test(compact);
     const hasPsychIssue = /精神疾病|思覺失調|BPSD|精神症狀|幻覺|妄想|躁鬱|精神分裂|失智症合併精神行為/.test(compact);
     if (/情緒關懷|情緒支持|情緒安撫|心理支持/.test(compact) || hasEmotionIssue || hasPsychIssue) {
@@ -243,11 +357,17 @@ const AiAssistant=(()=>{
     // 13. 安寧療護
     if (/安寧|DNR|末期照護|簽立安寧/.test(compact)) candidates.push('安寧療護');
 
-    // 14. 傷口照護
-    if (/傷口照護|傷口護理|傷口換藥|換藥|壓瘡換藥|撕裂傷|傷口滲/.test(compact)) candidates.push('傷口照護');
+    // 14. 傷口照護：僅在傷口情形有資料列，或明確記載傷口／壓瘡／換藥處置時觸發（空表頭「最後換藥日期」絕不誤觸！）
+    const hasNoWound = /無傷口|無壓傷|無壓瘡/.test(compact);
+    if (sectionFacts.wound.hasData || (!hasNoWound && /傷口照護|傷口護理|傷口換藥|壓瘡換藥|撕裂傷|傷口滲|皮膚破損|糖尿病足潰瘍|傷口部位.+大小/.test(compact))) {
+      candidates.push('傷口照護');
+    }
 
-    // 15. 約束安全
-    if (/約束安全|約束照護|約束|乒乓球手套|約束帶|安全約束|保護性約束|約束保護|胸帶約束/.test(compact)) candidates.push('約束安全');
+    // 15. 約束安全：僅在約束情況有資料列，或明確記載保護性約束／乒乓球手套／約束帶時觸發（空表頭「約束情況：」絕不誤觸！）
+    const hasNoRestraint = /無約束|未約束|不需約束/.test(compact);
+    if (sectionFacts.restraint.hasData || (!hasNoRestraint && /約束安全|約束照護|乒乓球手套|約束帶|安全約束|保護性約束|約束保護|胸帶約束/.test(compact))) {
+      candidates.push('約束安全');
+    }
 
     // 16. 補充水分
     if (/補充水分|水份攝取不足|脫水|多喝水/.test(compact)) candidates.push('補充水分');
@@ -1094,15 +1214,15 @@ const AiAssistant=(()=>{
       }
     }
 
-    // ⚡ 雙引擎第 1 階段：0.05 秒本機長照規則瞬時填入（Optimistic Instant-Fill）
+    // ⚡ 雙引擎：先於記憶體完成 0.05 秒本機長照規則解析作為備援；有 API Key 時不先搶填畫面，避免雲端分析期間閃現暫時值或蓋掉中途手改
     let localData=parseOffline(text,issues);
-    let manualPreservedNotes = apply(localData,photo,initialInputs,photoSource,photoCropNorm);
-
+    let manualPreservedNotes = [];
     let finalData=localData;
+    let debugSnapshot = null;
     const cloudAttachments=[...imageFiles,...pdfFiles];
     if(key){
       const cloudDeadline=Date.now()+90000;
-      progress(true,40,'本機文字比對已完成；正在調用 Gemini 雲端模型…');
+      progress(true,40,'已完成檔案文字讀取，正在調用 Gemini 雲端模型深度辨識…');
       try{
         // 動態獲取或優先調用最新模型（不執行易逾時之假請求探測）
         const candidateModels=await getAvailableGeminiModels(key,runAbort.signal,cloudDeadline);
@@ -1133,15 +1253,34 @@ const AiAssistant=(()=>{
           }catch{}
         }
         finalData=normalise(raw,issues,text);
+        debugSnapshot = {
+          mode: 'Gemini 雲端分析',
+          model: raw?._usedModel || '',
+          rawAi: raw,
+          finalApplied: finalData
+        };
         manualPreservedNotes = apply(finalData,photo,initialInputs,photoSource,photoCropNorm);
         analysisStatus='cloud-success';
       }catch(e){
         console.warn('Gemini 雲端分析未完成，改用本機解析結果:', e);
         analysisStatus='cloud-fallback';
         finalData=localData;
+        debugSnapshot = {
+          mode: '本機備援解析（雲端未完成或已取消）',
+          model: '',
+          error: e?.message || String(e || ''),
+          finalApplied: finalData
+        };
+        manualPreservedNotes = apply(localData,photo,initialInputs,photoSource,photoCropNorm);
       }
     }else{
       if(imageFiles.length&&!dedicatedHeadshotFile)issues.push('未設定 API Key 時，病歷圖片文字不會傳送至雲端辨識。');
+      debugSnapshot = {
+        mode: '純本機解析（未設定 API Key）',
+        model: '',
+        finalApplied: localData
+      };
+      manualPreservedNotes = apply(localData,photo,initialInputs,photoSource,photoCropNorm);
     }
 
     const hasExistingPhoto = Boolean(
@@ -1172,7 +1311,7 @@ const AiAssistant=(()=>{
     progress(false);
     const hasValue=value=>Array.isArray(value)?value.length>0:typeof value==='string'?Boolean(value.trim()&&value!=='個案姓名待確認'&&value!=='主要診斷待確認'):value!==null&&value!==undefined&&Boolean(value);
     const appliedFields=Object.keys(labels).filter(k=>hasValue(finalData[k])).map(k=>labels[k]);
-    review(appliedFields,autoNotes,[...new Set(issues)],Boolean(photo),hasRealPhoto,manualPreservedNotes,analysisStatus);
+    review(appliedFields,autoNotes,[...new Set(issues)],Boolean(photo),hasRealPhoto,manualPreservedNotes,analysisStatus,debugSnapshot);
     }catch(fatalErr){
       console.error('AI 分析過程發生未預期錯誤：', fatalErr);
       progress(false);
@@ -1723,45 +1862,16 @@ const AiAssistant=(()=>{
     }
 
     if(!o.dietAssistance){
-      // 嚴防將空白表格的印刷「□鼻胃管 / □造廔口管」誤判為灌食，並嚴格區分「胃造口／胃造廔口管」與「鼻胃管」（管灌配方不可誤覆蓋胃造廔！）
-      const tubeFieldMatch = text.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r。;；]+)/);
-      const explicitTubeField = tubeFieldMatch ? tubeFieldMatch[1].trim() : '';
-      const pegOverview = inspectTubeOverviewStatus(text, /胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy/i);
-      const ngOverview = inspectTubeOverviewStatus(text, /鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i);
-      const hasPegRemoved = (pegOverview.removed && !pegOverview.active) || /拔除胃造[口廔瘻]|移除胃造[口廔瘻]|胃造[口廔瘻][^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?胃造[口廔瘻]/.test(text);
-      const hasNgRemoved = (ngOverview.removed && !ngOverview.active) || /拔除(?:鼻胃管|NG)|移除(?:鼻胃管|NG)|鼻胃管[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?鼻胃管/.test(text);
-      const hasExplicitNoTube = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
-        (checkedBox('無').test(text) && /管路/.test(text));
-      const hasOralRoute = /營養途徑\s*[:：]?\s*(?:由口|經口|自行進食)|進食途徑\s*[:：]?\s*(?:由口|經口)/i.test(text) && !/鼻胃管|胃造[口廔瘻]|PEG/i.test(text);
+      // 共用單一來源管路事實解析器（嚴防「管灌配方」誤蓋「胃造廔口管」，並同步排除「移除／拔除」管路）
+      const tubeFacts = extractTubeFacts(text);
 
-      const hasPegConfirmed = !hasExplicitNoTube && !hasOralRoute && !hasPegRemoved && (
-        pegOverview.active ||
-        checkedBox('(?:胃造[口廔瘻](?:口管|管)?|\\bPEG\\b|Gastrostomy)').test(text) ||
-        (/(?:胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy)/i.test(explicitTubeField) && !/無(?:留置)?胃造[口廔瘻]|移除|拔除/.test(explicitTubeField)) ||
-        /營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|\bPEG\b|Gastrostomy)|進食協助\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|\bPEG\b)/i.test(text) ||
-        /留置胃造[口廔瘻]|胃造[口廔瘻](?:口管|管)?灌食|胃造[口廔瘻]口管/.test(compactText)
-      );
-
-      const hasNgDirect = !hasExplicitNoTube && !hasOralRoute && !hasNgRemoved && (
-        ngOverview.active ||
-        checkedBox('(?:鼻胃管|\\bNG\\b)').test(text) ||
-        (/(?:鼻胃管|\bNG(?:\s*tube|\s*管)?\b)/i.test(explicitTubeField) && !/無(?:留置)?鼻胃管|移除|拔除/.test(explicitTubeField)) ||
-        /營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:鼻胃管|\bNG\b)|進食協助\s*[:：]?\s*[^\n\r]{0,20}(?:鼻胃管|\bNG\b)/i.test(text) ||
-        /留置鼻胃管|鼻胃管灌食|鼻胃飼管|\bNG\s*(?:tube|feeding)\b/i.test(compactText)
-      );
-
-      // 「管灌配方／進食類型：管灌」對胃造廔與鼻胃管都適用，僅在確認非胃造廔且未移除鼻胃管時，才當作鼻胃管備援
-      const hasNgConfirmed = hasNgDirect || (!hasPegConfirmed && !hasExplicitNoTube && !hasOralRoute && !hasNgRemoved && (
-        /進食類型\s*[:：]?\s*[^\n\r]{0,20}管灌/i.test(text) || /管灌配方/.test(compactText)
-      ));
-
-      if(hasPegConfirmed && !hasNgDirect){
+      if(tubeFacts.peg.active && !tubeFacts.ng.direct){
         o.dietAssistance = '胃造口灌食';
         o.dietTexture = '流質飲食';
-      }else if(hasNgConfirmed){
+      }else if(tubeFacts.ng.active){
         o.dietAssistance = '鼻胃管灌食';
         o.dietTexture = '流質飲食';
-      }else if(hasPegConfirmed){
+      }else if(tubeFacts.peg.active){
         o.dietAssistance = '胃造口灌食';
         o.dietTexture = '流質飲食';
       }else if(adlFeedScore === 10 || /自行進食|自己吃|自理進食|獨立進食|進食[:：]?自理|進食獨立|進食正常/.test(compactText)){
@@ -1935,32 +2045,11 @@ const AiAssistant=(()=>{
       if(checkedBox('(?:自行如廁|正常|自理|獨立|continent|self\\s*voiding)').test(eChunk) || (/自行如廁|正常|自理|獨立|continent|self\s*voiding/i.test(eChunk) && !/無法|不能/i.test(eChunk))) o.elimination.push('自行如廁');
     }
 
-    // 留置導尿管防臆測：嚴禁將空白評估表的印刷「□尿管」或「管路概況：移除」當成留置尿管！同時相容「管路概況：更換／留置」與「排尿方式：存導尿管」
-    const elimTubeFieldMatch = text.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r,，。;；]+)/);
-    const elimExplicitTubeField = elimTubeFieldMatch ? elimTubeFieldMatch[1].trim() : '';
-    const elimFoleyOverview = inspectTubeOverviewStatus(text, /導尿管|Foley/i);
-    const hasExplicitNoTubeElim = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(text) ||
-      (checkedBox('無').test(text) && /管路/.test(text));
-
-    const hasCatheterChecked = checkedBox('(?:導尿管|留置導尿管|存導尿管|尿管|Foley)').test(text);
-    const hasCatheterInTubeField = (/尿管|導尿管|Foley/i.test(elimExplicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)|移除|拔除/.test(elimExplicitTubeField)) ||
-      elimFoleyOverview.active;
-    const hasCatheterInUrination = /排尿方式\s*[:：]?\s*(?:存|留置|使用|插)?(?:導尿管|尿管|集尿袋|Foley)/i.test(text);
-    const hasCatheterRemoved = (elimFoleyOverview.removed && !elimFoleyOverview.active) ||
-      /拔除(?:導尿管|尿管)|移除(?:導尿管|尿管)|(?:導尿管|尿管)[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?(?:導尿管|尿管)/.test(text);
-    const hasExplicitNoCatheter = hasExplicitNoTubeElim || hasCatheterRemoved ||
-      /未留置(?:導尿管|尿管)|未放尿管/.test(compactText) ||
-      /排尿方式\s*[:：]?\s*(?:尿布|尿褲|自行如廁|正常|自解|尿壺)/.test(text);
-
-    let hasCatheter = false;
-    if (hasCatheterChecked || hasCatheterInTubeField || hasCatheterInUrination) {
-      if (!hasCatheterRemoved) {
-        hasCatheter = true;
-      }
-    } else if (!hasExplicitNoCatheter && /存導尿管|留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管|導尿管[^\n]{0,12}(?:更換|留置)/.test(compactText)) {
-      hasCatheter = true;
-    }
-    if(hasCatheter && !o.elimination.includes('留置導尿管')) o.elimination.push('留置導尿管');
+    // 留置導尿管判讀：共用單一來源 extractTubeFacts（自動排除「移除／拔除」，並相容更換／存導尿管）
+    const elimTubeFacts = extractTubeFacts(text);
+    const elimExplicitTubeField = elimTubeFacts.explicitTubeField;
+    const hasExplicitNoTubeElim = elimTubeFacts.explicitNoTube;
+    if(elimTubeFacts.foley.active && !o.elimination.includes('留置導尿管')) o.elimination.push('留置導尿管');
 
     // 腸造口照護防臆測：嚴禁將空白評估表的印刷「□造廔口管：部位」當成腸造口！
     const hasNoStoma = hasExplicitNoTubeElim || /無(?:腸)?造口|未造口|無人工肛門|無造廔口|無造廔|未留置造口|造口[：:\s]*(?:無|否)/.test(compactText);
@@ -2263,26 +2352,13 @@ const AiAssistant=(()=>{
     if (raw?.dietAssistanceOther && (!daVal || daVal === '其他' || !allowed.dietAssistance.includes(daVal))) {
       daVal = '其他';
     }
-    // 嚴防模型因空白表格「□鼻胃管」或「進食類型：管灌配方」而把胃造廔口管誤判為鼻胃管灌食
+    // 共用單一來源 extractTubeFacts：嚴防模型誤把空白「□鼻胃管」或「管灌配方」覆蓋胃造廔口管
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
-      const pegOverviewCtx = inspectTubeOverviewStatus(contextText, /胃造[口廔瘻](?:口管|管)?|\bPEG\b|Gastrostomy/i);
-      const ngOverviewCtx = inspectTubeOverviewStatus(contextText, /鼻胃管|\bNG(?:\s*tube|\s*管)?\b/i);
-      const hasPegRemovedCtx = (pegOverviewCtx.removed && !pegOverviewCtx.active) || /拔除胃造[口廔瘻]|移除胃造[口廔瘻]|胃造[口廔瘻][^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?胃造[口廔瘻]/.test(contextText);
-      const hasNgRemovedCtx = (ngOverviewCtx.removed && !ngOverviewCtx.active) || /拔除(?:鼻胃管|NG)|移除(?:鼻胃管|NG)|鼻胃管[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?鼻胃管/.test(contextText);
-
-      const hasCheckedPeg = !hasPegRemovedCtx && (
-        pegOverviewCtx.active ||
-        checkedBox('(?:胃造[口廔瘻](?:口管|管)?|\\bPEG\\b|Gastrostomy)').test(contextText) ||
-        /管路(?:情況|狀態)\s*[:：]?\s*[^\n\r]{0,40}(?:胃造[口廔瘻]|PEG|Gastrostomy)|營養途徑\s*[:：]?\s*[^\n\r]{0,20}(?:胃造[口廔瘻]|PEG|Gastrostomy)|留置胃造[口廔瘻]|胃造[口廔瘻]口管/i.test(contextText)
-      );
-      const hasDirectNg = !hasNgRemovedCtx && (
-        ngOverviewCtx.active ||
-        checkedBox('(?:鼻胃管|\\bNG\\b)').test(contextText) ||
-        /管路(?:情況|狀態)\s*[:：]?\s*[^\n\r]{0,40}鼻胃管|營養途徑\s*[:：]?\s*[^\n\r]{0,20}鼻胃管|留置鼻胃管|鼻胃管灌食/i.test(contextText)
-      );
-      // 單純「管灌配方」不得在已確認為胃造廔口管時誤視為鼻胃管
-      const hasCheckedNg = hasDirectNg || (!hasCheckedPeg && !hasNgRemovedCtx && /進食類型\s*[:：]?\s*[^\n\r]{0,20}管灌/i.test(contextText));
+      const tubeFactsCtx = extractTubeFacts(contextText);
+      const hasCheckedPeg = tubeFactsCtx.peg.active;
+      const hasDirectNg = tubeFactsCtx.ng.direct;
+      const hasCheckedNg = tubeFactsCtx.ng.active;
 
       if (daVal === '鼻胃管灌食' || daVal === '胃造口灌食') {
         if (daVal === '胃造口灌食' && !hasCheckedPeg) {
@@ -2494,28 +2570,11 @@ const AiAssistant=(()=>{
         elimList = elimList.filter(x => x !== '便盆椅');
       }
     }
-    // 嚴防留置導尿管臆測：逐列判讀「管路概況」（更換／留置＝使用中；移除／拔除＝已拔管）與「排尿方式：存導尿管」
+    // 嚴防留置導尿管臆測：共用單一來源 extractTubeFacts（自動區分更換／留置與移除／拔除）
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
-      const hasCatheterChecked = checkedBox('(?:導尿管|留置導尿管|存導尿管|尿管|Foley)').test(contextText);
-      const tubeFieldMatch = contextText.match(/(?:管路情況|管路狀態|留置管路)\s*[:：為是]?\s*([^\n\r,，。;；]+)/);
-      const explicitTubeField = tubeFieldMatch ? tubeFieldMatch[1].trim() : '';
-      const foleyOverview = inspectTubeOverviewStatus(contextText, /導尿管|Foley/i);
-      const hasCatheterInTubeField = (/尿管|導尿管|Foley/i.test(explicitTubeField) && !/無(?:留置)?(?:尿管|導尿管)|移除|拔除/.test(explicitTubeField)) ||
-        foleyOverview.active;
-      const hasCatheterInUrination = /排尿方式\s*[:：]?\s*(?:存|留置|使用|插)?(?:導尿管|尿管|集尿袋|Foley)/i.test(contextText);
-      const hasCatheterRemoved = (foleyOverview.removed && !foleyOverview.active) ||
-        /拔除(?:導尿管|尿管)|移除(?:導尿管|尿管)|(?:導尿管|尿管)[^\n\r]{0,12}(?:移除|拔除)|無(?:留置)?(?:導尿管|尿管)/.test(contextText);
-      const hasExplicitNoCatheter = /管路情況\s*[:：]?\s*無(?!\S*管)|管路[：:\s]*無(?:管路)?(?!\S*管)|無管路|未留置管路/.test(contextText) ||
-        (checkedBox('無').test(contextText) && /管路/.test(contextText)) ||
-        hasCatheterRemoved ||
-        /未留置(?:導尿管|尿管)|未放尿管/.test(compactCtx) ||
-        /排尿方式\s*[:：]?\s*(?:尿布|尿褲|自行如廁|正常|自解|尿壺)/.test(contextText);
-
-      const isRealCatheter = !hasCatheterRemoved && (
-        (hasCatheterChecked || hasCatheterInTubeField || hasCatheterInUrination) ||
-        (!hasExplicitNoCatheter && /存導尿管|留置導尿管|使用集尿袋|更換導尿管|更換尿管|插導尿管|導尿管[^\n]{0,12}(?:更換|留置)/.test(compactCtx))
-      );
+      const tubeFactsElimCtx = extractTubeFacts(contextText);
+      const isRealCatheter = tubeFactsElimCtx.foley.active;
 
       if (elimList.includes('留置導尿管') && !isRealCatheter) {
         elimList = elimList.filter(x => x !== '留置導尿管');
@@ -2580,10 +2639,18 @@ const AiAssistant=(()=>{
     }
     if (contextText) {
       const compactCtx = contextText.replace(/\s+/g, '');
+      const sectionFactsCtx = extractSectionFacts(contextText);
       // 若原始資料明確記載痰少、清澈、正常或不需抽痰，嚴禁保留拍背排痰
       const hasExplicitNoSputum = /痰量少|少量[,，、\s]*清澈|痰少|少許痰|無痰|稀痰|呼吸音\s*[:：]?\s*正常|呼吸音清晰|呼吸平順|協助抽痰\s*[:：]?\s*不需要|不需抽痰|無抽痰|未抽痰/.test(compactCtx);
       if (hasExplicitNoSputum) {
         pList = pList.filter(x => x !== '拍背排痰');
+      }
+      // 空表格防護：若病摘「約束情況」或「傷口情形」為空表且內文無具體實證，剔除因表頭誤判之項目
+      if (pList.includes('約束安全') && sectionFactsCtx.restraint.foundSection && !sectionFactsCtx.restraint.hasData && !/乒乓球手套|約束帶|胸帶|保護性約束|安全約束/.test(compactCtx)) {
+        pList = pList.filter(x => x !== '約束安全');
+      }
+      if (pList.includes('傷口照護') && sectionFactsCtx.wound.foundSection && !sectionFactsCtx.wound.hasData && !/傷口換藥|壓瘡|壓傷|褥瘡|潰瘍|撕裂傷|傷口滲|皮膚破損|破皮/.test(compactCtx)) {
+        pList = pList.filter(x => x !== '傷口照護');
       }
       // 若資料提到蒸氣吸入、化痰藥（如 Bisolvon、Mucosolvan、Nac 等），優先採用蒸氣吸入
       const hasSteamOrInh = /蒸氣吸入|吸入治療|噴霧治療|氣霧吸入|超音波噴霧/.test(compactCtx) ||
@@ -2603,6 +2670,18 @@ const AiAssistant=(()=>{
     for(const k of ['consciousnessOther','hearingOther','visionOther','dietTextureOther','dietAssistanceOther','transferAbilityOther','aidsOther','eliminationOther','precautionOther']){
       if(typeof raw?.[k]==='string'&&raw[k].trim())d[k]=raw[k].trim().slice(0,80);
     }
+    // 收集 AI 同步產出的自訂欄位第二語言翻譯（供字典未收錄之 *Other 描述保底，零中文字元殘留）
+    const customTransMap = {};
+    if (raw?.customTranslations && typeof raw.customTranslations === 'object' && !Array.isArray(raw.customTranslations)) {
+      Object.entries(raw.customTranslations).forEach(([zhKey, transVal]) => {
+        const zh = String(zhKey || '').trim();
+        const tr = String(transVal || '').trim();
+        if (zh && tr && !/[\u4e00-\u9fa5]/.test(tr)) {
+          customTransMap[zh] = tr;
+        }
+      });
+    }
+    d.customTranslationMap = customTransMap;
     if(Array.isArray(raw?.issues))issues.push(...raw.issues.filter(x=>typeof x==='string'));
     if(pendingFields.length)autoNotes.push(`以下欄位未能從資料可靠判讀，已留白或未勾選待確認：${[...new Set(pendingFields)].join('、')}。請依個案現況核對；空白不代表正常或不存在。`);
     if(raw?._usedModel){
@@ -2612,33 +2691,7 @@ const AiAssistant=(()=>{
     return d;
   }
   function getModelScore(name){
-    const n=(name||'').toLowerCase();
-    // 嚴格排除語音 TTS、音訊 Audio、生圖 Image/Imagen、影片 Veo、向量 Embedding、即時串流 Live 等非文字/圖片辨識模型
-    if(!n.startsWith('gemini-'))return -9999;
-    if(/(tts|audio|image|imagen|veo|embedding|embed|aqa|live|realtime|whisper|robotics|computer-use|learnlm)/i.test(n)){
-      return -9999;
-    }
-    if(n==='gemini-flash-latest')return 2700;
-    if(n==='gemini-pro-latest')return 2550;
-
-    // 動態解析模型版本號 (例如 gemini-3.5-flash -> 3.5, gemini-3.0 -> 3.0, gemini-2.5 -> 2.5)
-    // 即使未來 Google 發布 3.0、3.5、4.0 等最新模型，也能動態獲得最高分並排在第一順位！
-    const verMatch=n.match(/^gemini-(\d+(?:\.\d+)?)/);
-    const ver=verMatch?parseFloat(verMatch[1]):1.0;
-
-    // 基礎分：版本號越高越優先 (3.0 -> 3000, 2.5 -> 2500, 2.0 -> 2000, 1.5 -> 1500)
-    let score=Math.round(ver*1000);
-
-    // 同版本優先順序：標準 Flash > Pro > Flash-Lite，並優先選擇正式穩定版
-    if(n.includes('flash')){
-      score+=(n.includes('lite')||n.includes('8b'))?300:600;
-    }else if(n.includes('pro')){
-      score+=450;
-    }
-    if(!n.includes('preview')&&!n.includes('exp'))score+=40;
-    if(n.endsWith('-latest')||n.endsWith('-001'))score+=20;
-
-    return score;
+    return typeof window.scoreGeminiModel === 'function' ? window.scoreGeminiModel(name) : -1;
   }
 
   function clearHealth(){sessionStorage.removeItem(HEALTH_KEY);transientHealth=null;}
@@ -2654,12 +2707,12 @@ const AiAssistant=(()=>{
     else transientHealth={...health,key};
     return health;
   }
-  function assertActive(signal,deadline){if(signal?.aborted)throw signal.reason||Error('已停止雲端 AI 分析');if(Date.now()>=deadline)throw Error('雲端總等待已達 30 秒上限');}
+  function assertActive(signal,deadline){if(signal?.aborted)throw signal.reason||Error('已停止雲端 AI 分析');if(Date.now()>=deadline)throw Error('雲端總等待已達 90 秒上限');}
   function withinDeadline(promise,signal,deadline){
     assertActive(signal,deadline);
     return new Promise((resolve,reject)=>{
       const stop=()=>finish(reject,signal?.reason||Error('已停止雲端 AI 分析'));
-      const timer=setTimeout(()=>finish(reject,Error('雲端總等待已達 30 秒上限')),Math.max(1,deadline-Date.now()));
+      const timer=setTimeout(()=>finish(reject,Error('雲端總等待已達 90 秒上限')),Math.max(1,deadline-Date.now()));
       const finish=(handler,value)=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);handler(value);};
       signal?.addEventListener('abort',stop,{once:true});
       Promise.resolve(promise).then(value=>finish(resolve,value),error=>finish(reject,error));
@@ -2856,10 +2909,11 @@ const AiAssistant=(()=>{
       2. 聽力：如記載中耳炎、單耳聽損、耳鳴等，hearing 填「其他」，hearingOther 填具體描述（如「右耳中耳炎」）。
       3. 視力與聽力「無法判斷 / 不知道 / 不清楚 / 無法評估」：若因個案意識木僵、腦中風、認知退化等因素，評估表記載視力為「不知道」、聽力為「無法判斷」或類似字眼（如「無法評估」、「不清楚」），主欄位填「其他」，visionOther / hearingOther 分別填入對應簡短描述（如「不知道」、「無法判斷」），切勿誤判為正常或擅自猜測！
       4. 意識狀態、飲食形態、進食協助、移位能力：非標準選項時主欄位填「其他」，對應 consciousnessOther、dietTextureOther、dietAssistanceOther、transferAbilityOther 填入具體自訂內容。
+      5. 【同步翻譯自訂描述（customTranslations）】：若有填寫上述任一 *Other 自訂中文描述，請在 customTranslations 物件中以 {"自訂中文":"第二語言翻譯"} 同步提供精準外語翻譯（目前模式：${currentLang === 'zh-only' ? '純中文，請回傳空物件 {}' : currentLang}，絕不可殘留中文字元；無自訂欄位則回傳 {}）。
     - 外表意識、視聽與注意事項只填有資料支持的內容；不可為了填滿欄位而以常規或預設值補猜。
     資料未提及、無法辨識或前後矛盾時，相關值留空或回傳空陣列，並在 issues 記錄待確認原因。不得把「未勾選」一律當成「否」；只有表單語意明確時才可如此解讀。若圖片中有清晰大頭照，portraitImageIndex 填 0 起始序號，否則留空。
 
-只輸出 JSON：{"portraitImageIndex":null,"nameZh":"","nameSecondary":"","gender":"","medicalHistory":[],"medicalHistoryTranslations":[],"consciousness":"","consciousnessOther":"","hearing":"","hearingOther":"","vision":"","visionOther":"","dietTexture":"","dietTextureOther":"","dietAssistance":"","dietAssistanceOther":"","aids":[],"aidsOther":"","transferAbility":"","transferAbilityOther":"","elimination":[],"eliminationOther":"","precautions":[],"precautionOther":"","issues":[]}。\n原始資料：${text||'（未提供文字）'}`;
+只輸出 JSON：{"portraitImageIndex":null,"nameZh":"","nameSecondary":"","gender":"","medicalHistory":[],"medicalHistoryTranslations":[],"consciousness":"","consciousnessOther":"","hearing":"","hearingOther":"","vision":"","visionOther":"","dietTexture":"","dietTextureOther":"","dietAssistance":"","dietAssistanceOther":"","aids":[],"aidsOther":"","transferAbility":"","transferAbilityOther":"","elimination":[],"eliminationOther":"","precautions":[],"precautionOther":"","customTranslations":{},"issues":[]}。\n原始資料：${text||'（未提供文字）'}`;
 
     assertActive(abortSignal,overallDeadline);
     const models=Array.isArray(candidateModels)&&candidateModels.length?candidateModels:['gemini-flash-latest','gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'];
@@ -3323,11 +3377,18 @@ const AiAssistant=(()=>{
         if (window.resident) resident.gender = '';
       }
 
-      // 4. 疾病史保護（先登錄 AI 同步產出之第二語言補位翻譯，確保罕見病名／特殊手術史 1 對 1 完整翻譯不漏翻）
-      if (d.medicalHistoryTranslationMap && typeof TranslationEngine !== 'undefined' && typeof TranslationEngine.registerAiTranslation === 'function') {
-        Object.entries(d.medicalHistoryTranslationMap).forEach(([zhTerm, transVal]) => {
-          TranslationEngine.registerAiTranslation(zhTerm, transVal, lang);
-        });
+      // 4. 疾病史與自訂欄位翻譯預登錄（先登錄 AI 同步產出之第二語言補位翻譯，確保罕見病名／特殊手術史／*Other 自訂描述 1 對 1 完整翻譯不漏翻）
+      if (typeof TranslationEngine !== 'undefined' && typeof TranslationEngine.registerAiTranslation === 'function') {
+        if (d.medicalHistoryTranslationMap) {
+          Object.entries(d.medicalHistoryTranslationMap).forEach(([zhTerm, transVal]) => {
+            TranslationEngine.registerAiTranslation(zhTerm, transVal, lang);
+          });
+        }
+        if (d.customTranslationMap) {
+          Object.entries(d.customTranslationMap).forEach(([zhTerm, transVal]) => {
+            TranslationEngine.registerAiTranslation(zhTerm, transVal, lang);
+          });
+        }
       }
       const userMeds = [effectiveUserEdits?.med1, effectiveUserEdits?.med2, effectiveUserEdits?.med3].filter(Boolean);
       const hasUserMeds = userMeds.length > 0 && userMeds[0] !== '主要診斷待確認';
@@ -3515,7 +3576,7 @@ const AiAssistant=(()=>{
     }
   }
 
-  function review(applied, autoNotes = [], issues = [], photo = false, hasRealPhoto = false, manualNotes = [], analysisStatus = 'local-only') {
+  function review(applied, autoNotes = [], issues = [], photo = false, hasRealPhoto = false, manualNotes = [], analysisStatus = 'local-only', debugSnapshot = null) {
     const panel = $('ai-review-result'), dialog = $('aiVerificationDialog'), dialogContent = $('aiVerificationContent'), banner = $('ai-banner-notification');
     const list = (a, none) => a.length ? `<ul style="margin: 6px 0; padding-left: 20px; line-height: 1.6; font-size: 15.5px;">${a.map(x => `<li style="margin-bottom: 4px;">${typeof x === 'string' && (x.startsWith('<') || x.includes('<span')) ? x : esc(x)}</li>`).join('')}</ul>` : `<p style="margin: 4px 0; font-size: 15px; color: #64748b;">${none}</p>`;
 
@@ -3740,11 +3801,49 @@ const AiAssistant=(()=>{
       </div>
     ` : '';
 
+    // 4. 可摺疊之除錯對照區（預設收合不佔版面；需要追查單一欄位異常時可展開比對 AI 原始輸出與正規化最終結果）
+    const pickDebugFields = obj => {
+      if (!obj || typeof obj !== 'object') return null;
+      const keys = ['nameZh','nameSecondary','gender','medicalHistory','medicalHistoryTranslations','consciousness','consciousnessOther','hearing','hearingOther','vision','visionOther','dietTexture','dietTextureOther','dietAssistance','dietAssistanceOther','transferAbility','transferAbilityOther','aids','aidsOther','elimination','eliminationOther','precautions','precautionOther','customTranslations'];
+      const out = {};
+      keys.forEach(k => {
+        if (obj[k] !== undefined && obj[k] !== '' && !(Array.isArray(obj[k]) && obj[k].length === 0) && !(typeof obj[k] === 'object' && !Array.isArray(obj[k]) && obj[k] !== null && Object.keys(obj[k]).length === 0)) {
+          out[k] = obj[k];
+        }
+      });
+      return out;
+    };
+    const debugHtml = debugSnapshot ? `
+      <details style="margin-top: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; color: #334155;">
+        <summary style="cursor: pointer; font-weight: 750; color: #475569; user-select: none;">
+          🔎 檢視本次 AI 原始辨識與正規化對照（除錯／核對用）
+        </summary>
+        <div style="margin-top: 8px; display: grid; gap: 8px;">
+          <div style="font-size: 13px; color: #475569;">
+            <strong>辨識來源：</strong>${esc(debugSnapshot.mode || '')}${debugSnapshot.model ? `（模型：${esc(debugSnapshot.model)}）` : ''}${debugSnapshot.error ? `｜備註：${esc(debugSnapshot.error)}` : ''}
+          </div>
+          ${debugSnapshot.rawAi ? `
+            <div>
+              <strong style="display:block; margin-bottom:4px; color:#1e40af;">① Gemini 原始回傳欄位：</strong>
+              <pre style="margin:0; padding:8px 10px; background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; overflow:auto; max-height:180px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word;">${esc(JSON.stringify(pickDebugFields(debugSnapshot.rawAi), null, 2))}</pre>
+            </div>
+          ` : ''}
+          ${debugSnapshot.finalApplied ? `
+            <div>
+              <strong style="display:block; margin-bottom:4px; color:#166534;">② 正規化後最終套用值：</strong>
+              <pre style="margin:0; padding:8px 10px; background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; overflow:auto; max-height:180px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word;">${esc(JSON.stringify(pickDebugFields(debugSnapshot.finalApplied), null, 2))}</pre>
+            </div>
+          ` : ''}
+        </div>
+      </details>
+    ` : '';
+
     const fullReviewHtml = `
       <div style="font-size: 16.5px; line-height: 1.6;">
         ${statusAndFieldsHtml}
         ${manualNotesHtml}
         ${combinedAlertsHtml}
+        ${debugHtml}
       </div>
     `;
 
@@ -3783,7 +3882,7 @@ const AiAssistant=(()=>{
     }
   }
 
-  const api = { init, openModal, closeModal, getApiKey, setApiKey, clear: clearAllData, parseOffline, normalise, normalize: normalise, rankTop3Precautions, rankDiseasesByPriority, getDiseasePriorityScore, allowed, apply, labels, review };
+  const api = { init, openModal, closeModal, getApiKey, setApiKey, clear: clearAllData, parseOffline, normalise, normalize: normalise, extractTubeFacts, extractSectionFacts, rankTop3Precautions, rankDiseasesByPriority, getDiseasePriorityScore, allowed, apply, labels, review };
   if (typeof window !== 'undefined') window.AiAssistant = api;
   return api;
 })();

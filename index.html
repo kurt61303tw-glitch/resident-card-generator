@@ -1008,62 +1008,9 @@
   <script src="js/pdf-export.js"></script>
   
   <script src="vendor/pdf.min.js"></script>
-  <script src="js/ai-assistant.js?v=20261226d"></script>
+  <script src="js/ai-assistant.js?v=20261226e"></script>
   <script src="js/app.js?v=20261225f"></script>
   </div>
-  <p class="app-version" id="appVersion" aria-label="版本日期：115年12月26日，修正胃造廔口管與鼻胃管灌食判定" style="position:fixed;right:18px;bottom:12px;z-index:8;margin:0;color:#5e745f;font-size:13px;font-weight:700;background:rgba(255,253,247,.88);padding:4px 10px;border-radius:8px;border:1px solid #eadbc7;pointer-events:none">版本日期：115/12/26｜修正胃造廔口管灌食判定</p>
-<script>
-    /* === 最新模型偵測與 AI 代入模型即時提示（支援 Dialog Top-Layer，零版面異動） === */
-    window.pickLatestGeminiModelInfo = function(models) {
-      try {
-        const score = id => {
-          const m = String(id || '').toLowerCase().match(/^gemini-(\d+(?:\.\d+)?)(?:-(.+))?$/);
-          if (!m) return -1;
-          const ver = parseFloat(m[1]);
-          const suf = m[2] || '';
-          if (/(embedding|embed|imagen|image|veo|tts|audio|live|realtime|aqa|robotics|computer-use|deep-research|learnlm|whisper)/.test(suf)) return -1;
-          let tier = 50;
-          if (/^neon\b/.test(suf)) tier = 95;
-          else if (/^pro\b/.test(suf) && !/exp|001/.test(suf)) tier = 90;
-          else if (/^flash\b/.test(suf) && !/lite|8b/.test(suf)) tier = 88;
-          else if (/^hydrogen\b/.test(suf)) tier = 86;
-          else if (/^argon\b/.test(suf)) tier = 84;
-          else if (/^carbon\b/.test(suf)) tier = 82;
-          else if (/flash-lite/.test(suf)) tier = 60;
-          if (/preview|exp/.test(suf)) tier -= 5;
-          return ver * 1000 + tier;
-        };
-        const ranked = (models || [])
-          .filter(m => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
-          .map(m => String(m.name || m || '').replace(/^models\//, ''))
-          .map(id => ({ id, s: score(id) }))
-          .filter(x => x.s > 0)
-          .sort((a, b) => b.s - a.s);
-        if (!ranked.length) return '';
-        const id = ranked[0].id;
-        const pretty = id.split('-').map(w => /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
-        return `${pretty} (${id})`;
-      } catch (e) { return ''; }
-    };
-
-        window.showAiModelUsedNotice = function showAiModelUsedNotice(modelId) {
-      if (!modelId) return;
-      try {
-        const pretty = String(modelId).split('-').map(w => /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w).join(' ');
-        const now = new Date();
-        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        let old = document.getElementById('aiModelUsedToast');
-        if (old) old.remove();
-        const toast = document.createElement('div');
-        toast.id = 'aiModelUsedToast';
-        toast.setAttribute('role', 'status');
-        toast.setAttribute('aria-live', 'polite');
-        toast.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:calc(100vw - 28px);padding:8px 16px;border-radius:999px;background:linear-gradient(135deg,#fffaf0 0%,#eef6f0 100%);border:2px solid #24483a;box-shadow:0 10px 30px rgba(23,50,39,.25);color:#173227;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;font-size:15.5px;font-weight:800;line-height:1.4;display:inline-flex;align-items:center;gap:10px;white-space:nowrap;';
-        toast.innerHTML = `<span style="font-size:19px;line-height:1;flex:none">🤖</span><span>本次 AI 代入模型：<strong style="color:#b5441b;font-weight:900">${pretty}</strong> <span style="font-size:13.5px;font-weight:650;color:#5e745f">(${String(modelId).replace(/[<>&"]/g,'')}｜${hhmm})</span></span><button type="button" aria-label="關閉模型提示" title="關閉" style="border:1px solid #d7c3aa;background:#fff;color:#6f756c;width:24px;height:24px;border-radius:50%;font-size:16px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none">×</button>`;
-        document.body.appendChild(toast);
-        toast.querySelector('button').onclick = () => toast.remove();
-      } catch (e) {}
-    };
-</script>
+  <p class="app-version" id="appVersion" aria-label="版本日期：115年12月26日，AI 管路與空表防呆重構、統一模型排序與全欄位翻譯保底" style="position:fixed;right:18px;bottom:12px;z-index:8;margin:0;color:#5e745f;font-size:13px;font-weight:700;background:rgba(255,253,247,.88);padding:4px 10px;border-radius:8px;border:1px solid #eadbc7;pointer-events:none">版本日期：115/12/26｜AI 邏輯重構＋空表防呆＋全欄位翻譯保底</p>
 </body>
 </html>
